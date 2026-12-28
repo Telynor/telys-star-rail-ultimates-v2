@@ -9373,7 +9373,7 @@
       "scope": "dm",
       "selector": "[data-dm-popout]",
       "label": "Pop out / Dock menu",
-      "description": "Open the same live GM combat controls in a separate resizable window for another monitor. Dock or close it to return to the Foundry menu. Other editors still open in the main window.",
+      "description": "Use Foundry v14 native detached-window support to move the live GM combat controls to another monitor, even in the desktop app. Dock to return to the main window. Other editors open in the main workspace.",
       "topic": "dm-combat"
     },
     {

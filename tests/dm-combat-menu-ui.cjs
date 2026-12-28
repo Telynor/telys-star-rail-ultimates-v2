@@ -6,17 +6,41 @@ const root=path.resolve(__dirname,".."), ID="telys-star-rail-ultimates";
  const existing=await fs.readFile(path.join(__dirname,"alternate-orb-ui.cjs"),"utf8"),box={require,__dirname};
  vm.createContext(box);vm.runInContext(existing.slice(0,existing.indexOf("(async()=>{"))+"\nthis.fixtureBootstrap=bootstrap;",box);
  const base=box.fixtureBootstrap.slice(0,box.fixtureBootstrap.indexOf("const alt=await import"));
- const bootstrap=base.replace("window.FormApplication=class {};",
- `window.FormApplication=class {
-   static get defaultOptions(){return {};}
-   constructor(){this.options=this.constructor.defaultOptions;this.rendered=false;this.element=null;}
-   async render(){if(!this.element){this.element=$('<section class="application tsru-dm-combat-window"><div class="window-header">HSR DM Combat menu</div><div class="window-content"></div></section>');$(document.body).append(this.element);}
-     const html=await renderTemplate(this.options.template,this.getData());
-     this.element.find(".window-content").html(html);this.rendered=true;this.activateListeners(this.element.find(".tsru-dm-combat-menu"));return this;
+ const bootstrap=base+`
+ // Model the documented v14 ApplicationV2 lifecycle. Block raw window.open
+ // as the Electron desktop app does; only the native detach API may open it.
+ const nativeBrowserOpen=window.open.bind(window);
+ window.rawPopups=0;window.nativeDetaches=0;window.nativeAttaches=0;window.rejectNativeDetach=false;
+ window.open=()=>{window.rawPopups++;return null};
+ foundry.applications.api.ApplicationV2=class {
+   constructor(){this.options=this.constructor.DEFAULT_OPTIONS;this.rendered=false;this.element=null;this.detachedWindow=null;}
+   _canRender(){} _onRender(){} _onDetach(){} _onAttach(){} _onClose(){} bringToFront(){}
+   async render(options={}){if(this._canRender(options)===false)return this;
+     if(!this.element){this.element=document.createElement("section");this.element.className="application tsru-dm-combat-window";this.element.innerHTML='<div class="window-header">HSR DM Combat menu</div><div class="window-content"></div>';document.body.append(this.element);}
+     const markup=await this._renderHTML();this._replaceHTML(markup,this.element.querySelector(".window-content"));this.rendered=true;this._onRender({},options);return this;
    }
-   activateListeners(){}
-   async close(){this.element?.remove();this.rendered=false;}
- };`)+`
+   async detachWindow(){
+     if(window.rejectNativeDetach)throw Error("simulated native popup denial");
+     const popup=nativeBrowserOpen("about:blank","tsru-native-detach-test","popup,width=520,height=650");
+     if(!popup)throw Error("test popup failed");
+     window.nativeDetaches++;this.detachedWindow=popup;const doc=popup.document;
+     const base=doc.createElement("base");base.href=document.baseURI;doc.head.append(base);
+     for(const style of document.querySelectorAll('head link[rel="stylesheet"],head style'))doc.head.append(doc.importNode(style,true));
+     doc.body.append(doc.adoptNode(this.element));this._onDetach(document,doc);
+     popup.addEventListener("pagehide",()=>{if(this.detachedWindow===popup)this.attachWindow()},{once:true});
+     this.closePoll=window.setInterval(()=>{if(this.detachedWindow===popup&&popup.closed)this.attachWindow()},100);
+     return this.render({force:false});
+   }
+   async attachWindow(){
+     if(!this.detachedWindow)return this;
+     const popup=this.detachedWindow,old=this.element.ownerDocument;this.detachedWindow=null;
+     window.clearInterval(this.closePoll);
+     document.body.append(document.adoptNode(this.element));this._onAttach(old,document);
+     window.nativeAttaches++;if(!popup.closed)popup.close();
+     return this.render({force:false});
+   }
+   async close(){if(this.detachedWindow){const popup=this.detachedWindow;this.detachedWindow=null;window.clearInterval(this.closePoll);popup.close();}this.element?.remove();this.element=null;this.rendered=false;this._onClose({});return this;}
+ };
  window.renderTemplate=async(url,data)=>Handlebars.compile(await(await fetch("/templates/"+url.split("/").at(-1))).text())(data);
  Handlebars.registerHelper("checked",v=>v?"checked":"");
  const core=await import("/scripts/module.js");window.core=core;
@@ -74,7 +98,7 @@ const root=path.resolve(__dirname,".."), ID="telys-star-rail-ultimates";
   });
   const verify=m=>{assert.equal(m.tabs.length,8);m.tabs.forEach(t=>assert.ok(Math.abs(t.height-34)<.1));assert.ok(m.nav.bottom<=m.body.top+.5);assert.ok(m.body.bottom<=m.footer.top+.5);assert.ok(m.body.height>20);assert.ok(m.tabs.every(t=>t.bottom<=m.nav.bottom+.5));};
   for(const [width,height] of [[476,558],[524,511],[720,750],[350,420]]){
-   await page.evaluate(([width,height])=>Object.assign(menu.element[0].style,{width:width+"px",height:height+"px"}),[width,height]);
+   await page.evaluate(([width,height])=>Object.assign(menu.element.style,{width:width+"px",height:height+"px"}),[width,height]);
    await page.locator('[data-dm-tab="stances"]').click();await page.waitForSelector('[data-dm-stance="Actor.party"]');
    const tall=await measure(page);verify(tall);assert.ok(tall.scrollHeight>tall.clientHeight);
    await page.locator('[data-dm-tab="dot"]').click();await page.waitForSelector("[data-dm-dot-panel]");
@@ -82,6 +106,12 @@ const root=path.resolve(__dirname,".."), ID="telys-star-rail-ultimates";
    console.log("PASS fixed navigation",width,height);
   }
   await page.locator('[data-dm-tab="stances"]').click();await page.waitForSelector('[data-dm-stance="Actor.party"]');
+  // A native detachment refusal must leave the live docked menu usable.
+  await page.evaluate(()=>{window.rejectNativeDetach=true});
+  await page.locator("[data-dm-popout]").click();
+  await page.waitForFunction(()=>notices.some(n=>n.includes("Foundry could not detach")));
+  assert.ok(await page.locator(".application").isVisible());
+  await page.evaluate(()=>{window.rejectNativeDetach=false});
   const popupPromise=page.waitForEvent("popup");await page.locator("[data-dm-popout]").click();const popup=await popupPromise;
   popup.on("pageerror",e=>{errors.push(e.message);console.error(e.stack)});
   await popup.waitForSelector('[data-dm-stance="Actor.party"]');await popup.waitForFunction(()=>getComputedStyle(document.querySelector(".tsru-dm-tabs")).gridAutoRows==="34px");
@@ -117,7 +147,8 @@ const root=path.resolve(__dirname,".."), ID="telys-star-rail-ultimates";
   await page.waitForSelector("[data-dm-dot-panel]");assert.ok(popup.isClosed());
   // Reopen and close via the browser-window close control, restoring docked menu.
   const reopen=page.waitForEvent("popup");await page.locator("[data-dm-popout]").click();const p2=await reopen;await p2.waitForSelector("[data-dm-dot-panel]");await p2.close();await page.waitForSelector(".application",{state:"visible"});
+  assert.deepEqual(await page.evaluate(()=>[nativeDetaches,nativeAttaches,rawPopups]),[2,2,0]);
   assert.deepEqual(errors,[]);
-  console.log("PASS roster, live popup stance and initiative, combat refresh, dock and close restoration");
+  console.log("PASS native v14 detach/attach lifecycle with raw popup blocked; roster, live stance/initiative and grouped weaknesses");
  }finally{await browser?.close();await new Promise(resolve=>server.close(resolve));}
 })().catch(e=>{console.error(e);process.exitCode=1;});

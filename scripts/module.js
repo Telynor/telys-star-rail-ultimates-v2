@@ -6786,9 +6786,13 @@ async function applyDmWeaknessesToLikeEnemies(sourceUuid) {
   return updates.length;
 }
 
-class DMCombatMenu extends FormApplication {
-  constructor(...args) { super(...args); this.tab = "talents"; this.scrollPositions = {}; this.expandedWeaknesses=new Set(); this.popoutWindow=null; this.popoutVersion=0; this.popoutTimer=null; this.popoutUnload=null; }
-  static get defaultOptions() { return foundry.utils.mergeObject(super.defaultOptions, {id:"tsru-dm-combat", title:"HSR DM Combat menu", template:`modules/${MODULE_ID}/templates/dm-combat-menu.hbs`, width:480, height:560, minWidth:350, minHeight:420, resizable:true, closeOnSubmit:false, classes:["tsru-dm-combat-window"]}); }
+// Foundry v14's ApplicationV2 owns native detached windows (including the
+// Electron desktop host), rather than calling window.open ourselves.
+class DMCombatMenu extends foundry.applications.api.ApplicationV2 {
+  static DEFAULT_OPTIONS={id:"tsru-dm-combat",classes:["tsru-dm-combat-window"],tag:"section",position:{width:480,height:560},window:{title:"HSR DM Combat menu",resizable:true}};
+  constructor(...args) { super(...args); this.tab="talents";this.scrollPositions={};this.expandedWeaknesses=new Set();this.detaching=false; }
+  _canRender(options) { if(!game.user.isGM)return false;return super._canRender(options); }
+
   getData() {
     if (!game.user.isGM) return {};
     const tabs=[{id:"ultimates",label:"Alt Ultimates",icon:"fas fa-burst"},{id:"talents",label:"Talents",icon:"fas fa-star"},{id:"weaknesses",label:"Weaknesses",icon:"fas fa-shield-halved"},{id:"elements",label:"Element Change",icon:"fas fa-shuffle"},{id:"stances",label:"Stances",icon:"fas fa-arrows-rotate"},{id:"phases",label:"Phases",icon:"fas fa-layer-group"},{id:"dot",label:"DoT & Cones",icon:"fas fa-hourglass-half"},{id:"finality",label:"Finality",icon:"fas fa-hourglass-half"}].map(tab=>({...tab,active:this.tab===tab.id}));
@@ -6797,80 +6801,59 @@ class DMCombatMenu extends FormApplication {
     const stances=this.tab==="stances"?dmStanceActors().map(({actor,config})=>({id:actor.uuid??actor.id,name:actor.name,image:actor.img,active:config.enhancedStanceActive})):[];
     const bosses=this.tab==="phases"?(new BossPhaseControl().bosses().map(({combatant,encounter,totalPhases,name})=>({id:combatant.id,name,image:combatant.actor?.img||combatant.img,current:encounter.currentPhase,total:totalPhases,phases:Array.from({length:totalPhases},(_,index)=>({number:index+1,active:encounter.currentPhase===index+1}))}))):[];
     const alternateActors=this.tab==="ultimates"?(game.actors.filter(actor=>actor.type==="character"&&usesAlternateUltimate(getConfig(actor))).sort((a,b)=>a.name.localeCompare(b.name)).map(actor=>({name:actor.name,controls:alternateOrbControls(actor)}))):[];
-    return {tabs,poppedOut:Boolean(this.popoutWindow&&!this.popoutWindow.closed),finalityTab:this.tab==="finality",finalityControls:this.tab==="finality"?finality.gmControlsMarkup(game.combat):"",elementActors:this.tab==="elements"?multitype.elementChangeRows():[],elementsTab:this.tab==="elements",alternateActors,ultimatesTab:this.tab==="ultimates",talentGroups,enemies,stances,bosses,talentsTab:this.tab==="talents",weaknessesTab:this.tab==="weaknesses",stancesTab:this.tab==="stances",dotTab:this.tab==="dot",phasesTab:this.tab==="phases",punchline:currentPunchline(),skillPoints:currentSkillPoints(),hasCombat:Boolean(game.combat?.started)};
+    return {tabs,poppedOut:this.popupActive,finalityTab:this.tab==="finality",finalityControls:this.tab==="finality"?finality.gmControlsMarkup(game.combat):"",elementActors:this.tab==="elements"?multitype.elementChangeRows():[],elementsTab:this.tab==="elements",alternateActors,ultimatesTab:this.tab==="ultimates",talentGroups,enemies,stances,bosses,talentsTab:this.tab==="talents",weaknessesTab:this.tab==="weaknesses",stancesTab:this.tab==="stances",dotTab:this.tab==="dot",phasesTab:this.tab==="phases",punchline:currentPunchline(),skillPoints:currentSkillPoints(),hasCombat:Boolean(game.combat?.started)};
   }
-  get popupActive() { return Boolean(this.popoutWindow&&!this.popoutWindow.closed); }
+  get popupActive() { return Boolean(this.element?.ownerDocument&&this.element.ownerDocument!==document); }
+  async _renderHTML() { return renderTemplate(`modules/${MODULE_ID}/templates/dm-combat-menu.hbs`,this.getData()); }
+  _replaceHTML(result,content) { content.innerHTML=result; }
+  _onRender(context,options) {
+    super._onRender(context,options);
+    const form=this.element?.querySelector(".tsru-dm-combat-menu");
+    if(form)this.bindCombatControls($(form));
+    this.updatePopoutButton();
+  }
+  updatePopoutButton() {
+    const button=this.element?.querySelector("[data-dm-popout]");
+    if(!button)return;
+    const detached=this.popupActive;
+    button.innerHTML=detached?'<i class="fas fa-window-restore"></i> Dock menu':'<i class="fas fa-up-right-from-square"></i> Pop out';
+    button.title=detached?"Return to Foundry":"Open the live menu in a separate window";
+    button.disabled=this.detaching;
+  }
+  _onDetach(from,to) { super._onDetach(from,to);this.updatePopoutButton(); }
+  _onAttach(from,to) { super._onAttach(from,to);this.updatePopoutButton(); }
   refresh() {
-    if(this.popupActive){void this.renderPopout();return;}
-    if(this.popoutWindow){this.dockPopout();return;}
     if(!this.rendered)return;
-    const scroll=this.element?.find?.("[data-dm-scroll]")?.[0];if(scroll)this.scrollPositions[this.tab]=scroll.scrollTop;
-    this.render(false);
+    if(!game.user.isGM){void this.close();return;}
+    const scroll=this.element?.querySelector("[data-dm-scroll]");
+    if(scroll)this.scrollPositions[this.tab]=scroll.scrollTop;
+    void this.render({force:false});
   }
-  // The child contains no separate Foundry game instance. Its controls are
-  // bound by this same GM application's live state and existing listeners.
   async openPopout() {
-    if(!game.user.isGM)return;
-    if(this.popupActive){this.popoutWindow.focus();return;}
-    if(this.popoutWindow)this.dockPopout({restore:false});
-    let popup;
-    try{popup=window.open("about:blank","tsru-dm-combat-popout","popup=yes,width=520,height=650,resizable=yes,scrollbars=no");}
-    catch(error){console.warn("Could not open DM Combat pop-out",error);}
-    if(!popup||popup.closed){ui.notifications.warn("Your browser or Foundry desktop app blocked the pop-out. Allow pop-ups and try again.");return;}
-    try{
-      const doc=popup.document;
-      doc.documentElement.className="tsru-dm-popout-document";
-      const base=doc.createElement("base");base.href=document.baseURI;doc.head.replaceChildren(base);doc.title="HSR DM Combat menu";
-      for(const style of document.querySelectorAll('head link[rel="stylesheet"],head style'))doc.head.append(doc.importNode(style,true));
-      const layout=doc.createElement("style");layout.textContent="html.tsru-dm-popout-document,html.tsru-dm-popout-document body{height:100%;width:100%;margin:0;min-width:0;min-height:0;padding:0;overflow:hidden;background:#202b34}body.tsru-dm-popout-host{display:flex;flex-direction:column}";
-      doc.head.append(layout);doc.body.className="tsru-dm-popout-host";doc.body.replaceChildren();
-      const scroll=this.element?.find?.("[data-dm-scroll]")?.[0];if(scroll)this.scrollPositions[this.tab]=scroll.scrollTop;
-      this.popoutWindow=popup;
-      this.popoutUnload=()=>{try{popup.close();}catch{}};
-      window.addEventListener("pagehide",this.popoutUnload,{once:true});
-      popup.addEventListener("pagehide",()=>{if(this.popoutWindow===popup)this.dockPopout({closeWindow:false});},{once:true});
-      this.popoutTimer=window.setInterval(()=>{if(this.popoutWindow===popup&&popup.closed)this.dockPopout({closeWindow:false});},500);
-      const rendered=await this.renderPopout();
-      if(rendered&&this.popoutWindow===popup){this.element?.hide?.();popup.focus();}
-    }catch(error){console.error("Could not initialize DM Combat pop-out",error);if(this.popoutWindow===popup)this.dockPopout();else try{popup.close();}catch{};ui.notifications.warn("Unable to open the combat menu in a separate window. The docked menu is still available.");}
+    if(!game.user.isGM||this.detaching)return;
+    this.detaching=true;this.updatePopoutButton();
+    try {
+      // Both operations are the native v14 APIs; Foundry registers the app,
+      // keeps its DOM/styles/game state synchronized, and handles close/rejoin.
+      if(this.popupActive)await this.attachWindow();
+      else await this.detachWindow();
+    }catch(error){
+      console.error("Could not change DM Combat window placement",error);
+      ui.notifications.warn("Foundry could not detach the combat menu. You can also use the window header’s Detach Window control; in a web browser, allow pop-ups for Foundry.");
+    }finally{this.detaching=false;this.updatePopoutButton();}
   }
-  async renderPopout() {
-    const popup=this.popoutWindow,version=++this.popoutVersion;
-    if(!this.popupActive)return false;
-    if(!game.user.isGM){await this.close();return false;}
-    try{
-      const markup=await renderTemplate(this.options?.template??DMCombatMenu.defaultOptions.template,this.getData());
-      if(this.popoutWindow!==popup||popup.closed||version!==this.popoutVersion)return false;
-      const doc=popup.document;doc.body.innerHTML=markup;
-      const form=doc.body.querySelector(".tsru-dm-combat-menu");
-      if(!form)throw new Error("Combat menu template did not render");
-      this.bindCombatControls($(form),{popout:true});
-      this.element?.hide?.();
-      return true;
-    }catch(error){console.error("Could not render DM Combat pop-out",error);if(this.popoutWindow===popup){this.dockPopout();ui.notifications.warn("The pop-out could not refresh. Returning to the docked combat menu.");}return false;}
-  }
-  dockPopout({restore=true,closeWindow=true}={}) {
-    const popup=this.popoutWindow;this.popoutWindow=null;this.popoutVersion++;
-    if(this.popoutTimer!=null)window.clearInterval(this.popoutTimer);this.popoutTimer=null;
-    if(this.popoutUnload)window.removeEventListener("pagehide",this.popoutUnload);this.popoutUnload=null;
-    if(closeWindow&&popup&&!popup.closed)try{popup.close();}catch{}
-    if(restore){this.element?.show?.();if(this.rendered)this.render(false);}
-  }
-  activateListeners(html) {
-    super.activateListeners(html);
-    this.bindCombatControls(html);
-  }
-  bindCombatControls(html,{popout=false}={}) {
-    if(!game.user.isGM){this.close();return;}
-    html.find("[data-dm-popout]").on("click",event=>{event.preventDefault();if(popout)this.dockPopout();else void this.openPopout();});
+  bindCombatControls(html) {
+    if(!game.user.isGM){void this.close();return;}
+    html.find("[data-dm-popout]").on("click",event=>{event.preventDefault();void this.openPopout();});
     html.find("[data-tsru-context-help]").on("click",event=>{event.preventDefault();openDocumentation("dm-combat");});
-    if(popout){html.on("submit",event=>event.preventDefault());html.find("[data-dm-dot-panel]").on("click",openLightConeCombatPanel);}
+    html.on("submit",event=>event.preventDefault());
+    html.find("[data-dm-dot-panel]").on("click",openLightConeCombatPanel);
     finality.bindGMControls(html[0],()=>this.refresh());
     bindAlternateOrbControls(html[0]);
     multitype.bindElementChanges(html[0]);
     const renderedTab=this.tab;
     html.find("[data-dm-scroll]").scrollTop(this.scrollPositions[renderedTab]||0).on("scroll",event=>{this.scrollPositions[renderedTab]=event.currentTarget.scrollTop;});
-    html.find("[data-dm-tab]").on("click",event=>{this.tab=event.currentTarget.dataset.dmTab;if(this.popupActive)void this.renderPopout();else this.render(false);});
+    html.find("[data-dm-tab]").on("click",event=>{this.tab=event.currentTarget.dataset.dmTab;void this.render({force:false});});
     html.find("[data-dm-adjusted-stats]").on("click",showAdjustedCombatStats);
     html.find("[data-dm-show-punchline]").on("click",async()=>{state.punchlineHiddenCombatId=null;await savePunchlineLayout({visible:true});if(!getAhaConfig().elationEnabled&&!punchlineOverrideEnabled())await game.settings.set(MODULE_ID,"punchlineOverride",true);refreshPunchlineHUD();});
     html.find("[data-dm-talent-popup]").on("click",event=>{const actor=game.actors.get(event.currentTarget.dataset.dmTalentPopup);if(actor)showTalentPopup(actor);});
@@ -6900,10 +6883,15 @@ class DMCombatMenu extends FormApplication {
     html.find("[data-dm-end]").on("click",async()=>{if(game.combat?.started)await game.combat.deleteDialog();this.refresh();});
     html.find("[data-dm-advance]").on("click",()=>{const choices=(game.combat?.turns??[]).filter(entry=>!finality.isFinalityTurn(entry)&&!isElationActionCombatant(entry)&&!entry.getFlag(MODULE_ID,"temporaryUltimate")&&!entry.getFlag(MODULE_ID,"actionAdvance"));if(!choices.length)return ui.notifications.warn("No combatants are in initiative.");const options=choices.map(entry=>`<option value="${escapeHTML(entry.id)}">${escapeHTML(entry.name)}</option>`).join("");new Dialog({title:"Action Advance",content:`<form class="tsru-action-advance-picker"><p>Choose an actor in initiative or Aha Instant.</p><select name="combatant">${options}</select></form>`,buttons:{advance:{label:"Advance Action",callback:async dialog=>{const id=dialog.find('[name="combatant"]').val();if(id){await insertActionAdvanceTurn(id);this.refresh();}}},cancel:{label:"Cancel"}},default:"advance"}).render(true);});
   }
-  async close(...args) { if(this.popoutWindow)this.dockPopout({restore:false});if(state.dmCombatMenu===this)state.dmCombatMenu=null;return super.close(...args); }
-  async _updateObject() {}
+  _onClose(options) { if(state.dmCombatMenu===this)state.dmCombatMenu=null;super._onClose(options); }
 }
-function openDMCombatMenu() { if(!game.user.isGM)return ui.notifications.warn("Only a GM can open the HSR DM Combat menu.");if(!state.dmCombatMenu)state.dmCombatMenu=new DMCombatMenu();if(state.dmCombatMenu.popupActive)state.dmCombatMenu.popoutWindow.focus();else state.dmCombatMenu.render(true); }
+function openDMCombatMenu() {
+  if(!game.user.isGM)return ui.notifications.warn("Only a GM can open the HSR DM Combat menu.");
+  if(!state.dmCombatMenu)state.dmCombatMenu=new DMCombatMenu();
+  const menu=state.dmCombatMenu;
+  if(menu.rendered){menu.bringToFront();if(menu.popupActive)menu.element?.ownerDocument?.defaultView?.focus();}
+  else void menu.render({force:true});
+}
 
 class StarRailGMPanel extends FormApplication {
   static get defaultOptions() {

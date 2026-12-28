@@ -2113,9 +2113,6 @@ export function installLightCones(moduleApi) {
         damages.amount - number(snapshot(a).reduction),
       );
   });
-  Hooks.on("renderDMCombatMenu", (app, html) => {
-    html.find("[data-dm-dot-panel]").on("click", openPanel);
-  });
   const pathConeBefore=new WeakMap();
   const selectionMentioned=change=>change.flags?.[ID]?.selectedLightConeItemId!==undefined||Object.keys(change).some(k=>k.includes('selectedLightConeItemId'));
   const selectionChanged=a=>{
