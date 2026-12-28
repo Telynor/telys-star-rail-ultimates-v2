@@ -48,7 +48,7 @@ redrawNpcViews();window.npcControlsReady=true;
  try{
   await page.goto('http://127.0.0.1:'+server.address().port);await page.waitForFunction(()=>window.npcControlsReady);
   assert.deepEqual(errors,[]);
-  for(const id of ['npc-sheet','pet-sheet']){assert.equal(await page.locator('#'+id+' [data-tsru-actor-controls]').count(),1);assert.deepEqual(await page.locator('#'+id+' [data-actor-control]').evaluateAll(nodes=>nodes.map(node=>node.dataset.actorControl)),['toughness','multitype','initiative','planar','boss']);assert.equal(await page.locator('#'+id+' [data-npc-allegiance]').count(),1)}
+  for(const id of ['npc-sheet','pet-sheet']){assert.equal(await page.locator('#'+id+' [data-tsru-actor-controls]').count(),1);assert.deepEqual(await page.locator('#'+id+' [data-actor-control]').evaluateAll(nodes=>nodes.map(node=>node.dataset.actorControl)),['toughness','multitype','initiative','planar','finality','boss']);assert.equal(await page.locator('#'+id+' [data-npc-allegiance]').count(),1)}
   assert.equal(await page.locator('#activity-sheet [data-tsru-actor-controls],#activity-sheet .tp-sheet-tab,#activity-sheet .tp-ability-toggle').count(),0,'a summon activity exposing .actor gets no Actor controls');
   assert.equal(await page.locator('#item-sheet [data-tsru-actor-controls],#item-sheet .tp-sheet-tab').count(),0,'an Item exposing .actor gets no Actor configuration');
   await page.locator('#npc-sheet [data-actor-control="multitype"]').click();await page.waitForSelector('.npc-test-dialog [name="multitypeEnabled"]');await page.locator('.npc-test-dialog [name="multitypeEnabled"]').check();await page.waitForFunction(()=>npc.flags[ID].ultimate.multitypeEnabled===true);await page.locator('.npc-test-dialog [data-action="close"]').click();

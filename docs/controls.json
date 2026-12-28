@@ -9285,6 +9285,15 @@
       "label": "Inherit ground shadow",
       "description": "Clear the outfit shadow override and use the character’s configured main-slot shadow.",
       "topic": "party"
+    },
+    {
+      "id": "actor-controls--data-actor-control-finality",
+      "kind": "control",
+      "scope": "actor-controls",
+      "selector": "[data-actor-control=\"finality\"]",
+      "label": "Configure Finality",
+      "description": "GM only. Open this PC or NPC’s Finality Leader settings: eligibility, clock portrait framing and preview, action text, Energy gains and duration. During combat, save and assign the leader or clear the current leader. This configuration does not itself activate Finality.",
+      "topic": "npc-controls"
     }
   ]
 }
