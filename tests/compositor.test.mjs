@@ -60,3 +60,34 @@ test("all growing cracks connect to already-reached junctions",()=>{
  assert.ok(NETWORK.edges.every(e=>edgeProgress(e,1.6)===1));
  assert.ok(Math.max(...NETWORK.edges.filter(e=>!e.primary).map(e=>e.weight))<Math.min(...NETWORK.edges.filter(e=>e.primary).map(e=>e.weight)));
 });
+
+import {createStartupGuard,queueNativeStartupCancel} from "../scripts/startup.mjs";
+test("initial active Glass Shatter scene skips before or after canvasReady",()=>{
+ for(const readyFirst of [false,true]){
+  const guard=createStartupGuard(TRANSITION_ID);
+  const scene={id:"scene-a",transition:{type:TRANSITION_ID}};
+  if(readyFirst)guard.noteReady(scene);
+  assert.equal(guard.claimStartupSkip(),true);
+  if(!readyFirst)guard.noteReady(scene);
+  assert.equal(guard.claimStartupSkip(),false,"one startup skip only");
+  guard.noteTearDown();guard.noteReady({id:"scene-b",transition:{type:TRANSITION_ID}});
+  assert.equal(guard.claimStartupSkip(),false,"real scene activation must play");
+ }
+});
+test("normal first scene and a later Glass Shatter scene never skip",()=>{
+ const guard=createStartupGuard(TRANSITION_ID);guard.noteReady({id:"scene-a",transition:{type:"fade"}});
+ assert.equal(guard.claimStartupSkip(),false);
+ guard.noteTearDown();guard.noteReady({id:"scene-b",transition:{type:TRANSITION_ID}});
+ assert.equal(guard.claimStartupSkip(),false);
+});
+test("joining/reloading gets a fresh per-client startup guard",()=>{
+ const a=createStartupGuard(TRANSITION_ID);a.noteReady({id:"a",transition:{type:"fade"}});
+ const b=createStartupGuard(TRANSITION_ID);b.noteReady({id:"b",transition:{type:TRANSITION_ID}});
+ assert.equal(a.claimStartupSkip(),false);assert.equal(b.claimStartupSkip(),true);
+});
+test("startup cancels only its native animation, guarded against a newer activation",async()=>{
+ let cancelled=0;const c={isRunning:true,promise:Promise.resolve(),cancel(){cancelled++;return Promise.resolve();}};
+ assert.equal(queueNativeStartupCancel(c),true);await Promise.resolve();assert.equal(cancelled,1);
+ assert.equal(queueNativeStartupCancel(c),true);c.promise=Promise.resolve("new");await Promise.resolve();assert.equal(cancelled,1);
+ c.isRunning=false;assert.equal(queueNativeStartupCancel(c),false);
+});

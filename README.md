@@ -1,6 +1,6 @@
-# Tely's Glass Shatter Transition v0.1.2 (playtest)
+# Tely's Glass Shatter Transition v0.1.3 (playtest)
 
-Standalone Foundry VTT v14 module. No dependency on Ultimates or a game system. This isolated playtest branch does not modify the main Ultimates release.
+Standalone Foundry VTT v14 module. No dependency on Ultimates or a game system. This isolated playtest branch does not modify the main Ultimates release. v0.1.3 skips the startup/rejoin animation if there is no previous rendered scene, showing the destination immediately without audio, input lock, or any scene change. A normal later activation plays the full 4.5-second effect.
 
 ## Install and use
 
@@ -24,7 +24,7 @@ Adjust the glass cue in Configure Settings > Module Settings > Glass shatter vol
 - Make two disposable scenes with different backgrounds. Set both to Glass Shatter, 4500 ms, Only on Activate.
 - Connect one GM and at least one regular player with different token vision or zoom. Activate B from A; outgoing fragments should depict each respective client's A, reveal B under them, and never expose GM-only information.
 - Try scrolling/dragging mid-effect, then confirm controls are restored. Try A from B.
-- Test a slower loading scene, rapid second activation, and a different native transition type. No stuck overlay or input, no second activation, no second sound.
+- Start or reload a client while a Glass Shatter scene is active: no crack, audio, input lock, or wait. Then activate another Glass Shatter scene: full normal effect. Test a slower loading scene, rapid second activation, and a different native transition type. No stuck overlay or input, no second activation, no second sound.
 - The larger crack and the crash should play exactly once; there should be no unrelated ult chime or Gepard dialogue. If one client is silent, check volume and interact with the browser before testing again.
 - If the dropdown is missing or the console shows a fallback warning, report the exact Foundry build and module version plus browser console message.
 

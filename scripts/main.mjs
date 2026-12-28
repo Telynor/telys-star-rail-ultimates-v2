@@ -1,10 +1,12 @@
 import {GlassCompositor, EFFECT_SECONDS, normalizedTime, durationMs, viewportSize} from "./compositor.mjs";
+import {createStartupGuard,queueNativeStartupCancel} from "./startup.mjs";
 export const MODULE_ID="telys-glass-shatter-transition";
 export const TRANSITION_ID="telysGlassShatter";
 export const DEFAULT_DURATION=4500;
 const OVERLAY=new URL("../assets/glass-overlay-contiguous.webm",import.meta.url).href;
 const SOUND=new URL("../assets/glass-shatter.wav",import.meta.url).href;
 const active=new Set();
+const clientStartup=createStartupGuard(TRANSITION_ID);
 let warmedVideo=null,warmedAudio=null;
 function makeVideo(){
   const v=document.createElement("video");v.preload="auto";v.muted=true;v.playsInline=true;v.src=OVERLAY;v.load();return v;
@@ -29,9 +31,9 @@ function capture(renderer,texture,width,height) {
   if(!image?.width||!image.height)throw new Error("Empty scene capture");
   return image;
 }
-export function createGlassFilter(Base) {
+export function createGlassFilter(Base,startupGuard=null) {
   return class GlassShatterFilter extends Base {
-    static get defaultUniforms(){return {...super.defaultUniforms,telysFrame:PIXI.Texture.EMPTY,telysUseFrame:0};}
+    static get defaultUniforms(){return {...super.defaultUniforms,telysFrame:PIXI.Texture.EMPTY,telysUseFrame:0,telysSkipStartup:0};}
     static _createVertexShader(){return `
       attribute vec2 aVertexPosition;
       uniform mat3 projectionMatrix;
@@ -53,13 +55,21 @@ export function createGlassFilter(Base) {
       uniform sampler2D telysFrame;
       uniform float progress;
       uniform float telysUseFrame;
+      uniform float telysSkipStartup;
       void main(void){
+        if(telysSkipStartup>0.5){gl_FragColor=texture2D(targetTexture,vScreenUV);return;}
         if(telysUseFrame>0.5){gl_FragColor=texture2D(telysFrame,vScreenUV);return;}
         vec4 from=texture2D(uSampler,vTextureCoord);
         vec4 to=texture2D(targetTexture,vScreenUV);
         gl_FragColor=mix(from,to,clamp(progress,0.0,1.0));
       }`;}
-    set targetTexture(texture){super.targetTexture=texture;this._telysTarget=texture;}
+    set targetTexture(texture){
+      if(this._telysTarget!==texture){
+        this._telysStartupSkip=undefined;this._telysStartupCancelQueued=false;
+        if(this.uniforms)this.uniforms.telysSkipStartup=0;
+      }
+      super.targetTexture=texture;this._telysTarget=texture;
+    }
     get targetTexture(){return this._telysTarget??this.uniforms?.targetTexture;}
     _setup(manager,input){
       const renderer=manager.renderer??canvas.app.renderer;
@@ -132,6 +142,24 @@ export function createGlassFilter(Base) {
     }
     apply(manager,input,output,clear){
       const progress=Number(this.uniforms.progress)||0;
+      // The first load is not a departure. Core's "from black" transition
+      // can instantiate a filter after canvasReady; the per-client guard
+      // records whether any previously rendered scene was deactivated.
+      if(this.targetTexture&&this._telysStartupSkip===undefined){
+        this._telysStartupSkip=startupGuard?.claimStartupSkip()??false;
+      }
+      if(this._telysStartupSkip){
+        this.uniforms.telysSkipStartup=1;
+        this.uniforms.telysUseFrame=0;
+        this._dispose();
+        if(!this._telysStartupCancelQueued){
+          this._telysStartupCancelQueued=queueNativeStartupCancel(globalThis.canvas?.transition,err=>console.warn(MODULE_ID,"Startup transition cleanup",err));
+        }
+        // Destination only; do not construct the compositor, start media,
+        // or block camera gestures, even for an intermediate native frame.
+        super.apply(manager,input,output,clear);
+        return;
+      }
       try{
         if(progress>=1){this._dispose();}
         else if(!this._telysFailed&&!this._telysExpired&&this.targetTexture){
@@ -153,11 +181,13 @@ export function registerTransition(config=globalThis.CONFIG,api=globalThis.found
   const registry=config?.Canvas?.sceneTransitions;
   const Base=api?.canvas?.rendering?.filters?.TextureTransitionFilter;
   if(!registry||!Base)return false;
-  registry[TRANSITION_ID]={id:TRANSITION_ID,label:"Glass Shatter (HSR)",filterClass:createGlassFilter(Base),
+  registry[TRANSITION_ID]={id:TRANSITION_ID,label:"Glass Shatter (HSR)",filterClass:createGlassFilter(Base,clientStartup),
     filterType:Base.TYPES?.FADE??"fade",defaultDuration:DEFAULT_DURATION};
   return true;
 }
 if(globalThis.Hooks){
+  Hooks.on("canvasReady",c=>clientStartup.noteReady(c?.scene));
+  Hooks.on("canvasTearDown",()=>clientStartup.noteTearDown());
   Hooks.once("init",()=>{
     if(!registerTransition())console.warn(MODULE_ID,"Foundry v14 native transition API not found.");
     game.settings.register(MODULE_ID,"volume",{name:"Glass shatter volume",hint:"Local volume of the glass cracking and crash.",scope:"client",config:true,type:Number,default:.65,range:{min:0,max:1,step:.05}});

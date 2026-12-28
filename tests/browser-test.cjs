@@ -19,6 +19,16 @@ const {chromium}=require('playwright');const assert=require('node:assert/strict'
   await page.evaluate(()=>window.testAPI.dispose());
   passed++;
  }
- assert.deepEqual(errors,[]);console.log('PASS',passed,'actual Pixi WebGL + browser alpha video scenarios');
+ await page.setViewportSize({width:960,height:540});
+ await page.goto((process.env.GLASS_TEST_BASE??'http://127.0.0.1:8765')+'/tests/browser-harness.html?startup=1');
+ await page.waitForFunction(()=>window.ready===true,{timeout:30000});
+ const startup=await page.evaluate(()=>window.testAPI.renderAt(0));
+ console.log('startup',startup);assert.equal(startup.skip,true);assert.equal(startup.hasFrame,false);
+ assert.ok(startup.color[1]>150&&startup.color[2]>150,"the target should appear immediately at progress zero");
+ const later=await page.evaluate(()=>window.testAPI.renderAt(.5));assert.equal(later.hasFrame,false);assert.equal(later.skip,true);
+ const cancels=await page.evaluate(()=>window.testAPI.getCancelCount());assert.equal(cancels,1);
+ const next=await page.evaluate(()=>window.testAPI.nextActivation());assert.equal(next.skip,false);assert.equal(next.hasFrame,true);assert.ok(next.color[0]>170&&next.color[1]>120);
+ await page.evaluate(()=>window.testAPI.dispose());
+ assert.deepEqual(errors,[]);console.log('PASS',passed,'actual Pixi WebGL + browser alpha video scenarios and startup/next-scene regression');
  await browser.close();
 })().catch(e=>{console.error(e);process.exit(1)});
