@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html><head><meta charset="UTF-8"><title>Native filter playtest harness</title></head><body style="margin:0;background:black">
+<script src="/glass-test-deps/node_modules/pixi.js/dist/pixi.min.js"></script>
+<script type="module">
+import {createGlassFilter} from "../scripts/main.mjs";
+import {GlassCompositor} from "../scripts/compositor.mjs";
+const params=new URLSearchParams(location.search);
+const W=Number(params.get("w")??960),H=Number(params.get("h")??540);
+const app=new PIXI.Application({width:W,height:H,backgroundColor:0x222222,antialias:true,autoStart:false,preserveDrawingBuffer:true});
+document.body.append(app.view);app.stop();
+window.canvas={app,scene:{transition:{duration:4500}}};window.game={settings:{get:()=>0}};
+function scene(old,client=0){
+ const c=document.createElement('canvas');c.width=W;c.height=H;const ctx=c.getContext('2d');
+ ctx.fillStyle=old?(client?'#704080':'#703820'):'#123456';ctx.fillRect(0,0,W,H);
+ ctx.fillStyle=old?'#ffd040':'#60ffff';ctx.fillRect(0,0,W*.15,H*.17);
+ ctx.fillStyle=old?'#ff7777':'#00ff99';ctx.fillRect(W*.82,H*.81,W*.18,H*.19);
+ ctx.fillStyle='white';ctx.font='bold '+Math.floor(W*.045)+'px sans-serif';ctx.textAlign='center';ctx.fillText(old?'OUTGOING CLIENT '+client:'INCOMING',W/2,H/2);
+ return c;
+}
+const before=scene(true,Number(params.get("client")??0)),after=scene(false);
+const old=PIXI.RenderTexture.create({width:W,height:H}),next=PIXI.RenderTexture.create({width:W,height:H});
+const drawTo=(img,texture)=>app.renderer.render(new PIXI.Sprite(PIXI.Texture.from(img)),{renderTexture:texture});
+drawTo(before,old);drawTo(after,next);
+class Base extends PIXI.Filter {
+ static TYPES={FADE:'fade'};
+ static get defaultUniforms(){return {progress:0,targetTexture:PIXI.Texture.EMPTY};}
+ constructor(){super(new.target._createVertexShader(),new.target._createFragmentShader(),new.target.defaultUniforms);}
+ set targetTexture(t){this.uniforms.targetTexture=t;}
+ apply(manager,input,output,clear){manager.applyFilter(this,input,output,clear);}
+}
+const filter=new (createGlassFilter(Base))();
+filter.targetTexture=next;
+const sprite=new PIXI.Sprite(old);sprite.filters=[filter];sprite.filterArea=new PIXI.Rectangle(0,0,W,H);app.stage.addChild(sprite);
+const sample=()=>{const buf=app.renderer.extract.pixels();return Array.from(buf.slice(0,4));};
+const renderAt=(p)=>{filter.uniforms.progress=p;app.renderer.render(app.stage);return {failed:!!filter._telysFailed,color:sample(),hasFrame:!!filter._telys};};
+const overlay=document.createElement("video");overlay.src="../assets/glass-overlay.webm";overlay.preload="auto";overlay.muted=true;
+const waitEvent=(el,event)=>new Promise((resolve,reject)=>{el.addEventListener(event,resolve,{once:true});el.addEventListener('error',reject,{once:true});});
+await waitEvent(overlay,"loadeddata");
+const out=document.createElement('canvas');out.width=W;out.height=H;const compositor=new GlassCompositor(out,before,after);
+async function visualAt(t){overlay.currentTime=t;await waitEvent(overlay,'seeked');compositor.draw(t,overlay);return out.toDataURL();}
+window.testAPI={renderAt,visualAt,filter,app,width:W,height:H,dispose:()=>{filter.destroy();}};
+window.ready=true;
+</script></body></html>

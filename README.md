@@ -1,131 +1,32 @@
-# Tely's Star Rail Ultimates
+# Tely's Glass Shatter Transition v0.1.0 (playtest)
 
-## Eidolon Resonance
+Standalone Foundry VTT v14 module. No dependency on Ultimates or a game system. This isolated playtest branch does not modify the main Ultimates release.
 
-Character sheets include a shared GM/player Eidolon tab with six sequential unlocks. GMs can configure the background, five-shard glass layer, isolated E3 layer, title font, per-Eidolon artwork, titles, crop position, zoom, activation state, and a per-character Item used as activation currency.
+## Install and use
 
-## Shared Skill Points
+1. Foundry Setup > Add-on Modules > Install Module. Paste the manifest URL from `module.json`.
+2. Enable **Tely's Glass Shatter Transition** in the world and have all clients reload.
+3. Edit the destination Scene, open **Miscellaneous > Transition Animation** (the native v14 transition selector), select **Glass Shatter (HSR)** and choose **4500 ms (4.5 seconds)** for the approved timing. Enable **Only on Activate** to play when the GM activates that scene rather than whenever it is viewed.
+4. Set it on each destination scene where you want the effect. If A and B both use Glass Shatter, A → B and B → A both shatter the outgoing local view.
+5. Activate the destination normally. No macros or extra scene hooks. Each client sees fragments from their own outgoing scene capture, not the GM's view. The input is locked on the canvas during the effect and released when the native transition ends; other UI stays usable.
 
-- One synchronized, party-wide Skill Point pool with configurable maximum and combat-start values.
-- Uploadable illuminated and empty point artwork, configurable points per row, and right-to-left row drain order.
-- A movable and resizable meter plus per-character movable Skill buttons.
-- GM-authored per-character Skill descriptions. Using a Skill deducts one point and posts its formatted text to chat.
+Adjust the glass cue in Configure Settings > Module Settings > Glass shatter volume (per client). Audio is subject to normal browser autoplay eligibility; interact with the client before the first transition. The approved clip is 4.5 s; this version supports native duration changes on a best-effort basis, so start with 4.5 s.
 
-## Elation and Punchline
+### Development notes
+- Registers an additional native `CONFIG.Canvas.sceneTransitions` entry, not a replacement for existing Glitch, Swirl, etc.
+- Native TransitionContainer captures the outgoing and incoming scenes per client. A custom TextureTransitionFilter combines these captures in fixed viewport coordinates. The outgoing capture is mapped to 35 independently transformed shards, with the authored transparent blue glass/edge reflections/particles composited over them; the incoming capture itself does not fracture. No socket transfer or scene-document mutation.
+- Core continues to hold the captured scene while the next scene loads. The effect runs when the new capture is ready. The filter handles different viewport sizes and releases client captures, playback and input on completion or cancellation. A capture/codec problem falls back to a fade/procedural glass effect.
+- Install ZIP contains the reconstructed alpha effect and separately cleaned supplied sound cue; it does not contain the original gameplay footage.
+- This release is a playtest, not live-Foundry certified. Tested with structural unit tests and a real Chromium/Pixi 7.4.3 filter harness using synthetic snapshots and a stand-in for Foundry's base filter. Actual v14 server hookup, native activation, client audio policy and framerate still need the checklist below.
 
-- A world-level “Elation on Team?” switch controls Punchline and every Aha Instant feature.
-- Choose a saved Path as the Elation Path. Matching characters generate their configured Punchline amount on damage; other player characters generate +1.
-- The shared movable Punchline counter supports custom mask artwork and a custom number font.
-- Punchline number font size is independently adjustable from Aha Config.
-- When Aha's turn begins, matching Elation Path characters receive temporary portrait-backed Elation Action turns immediately after Aha, ordered by their existing initiative from highest to lowest.
-- Each temporary turn posts that character's Elation Action text to chat and waits for its owner to press **Complete Elation Action**. After the final action, Punchline resets to zero, the temporary turns disappear, and combat resumes.
-- Skills, Ultimates, and Elation Actions are descriptive text fields rather than executable JavaScript. Their normal resource, animation, and turn behavior still resolves when the description is empty.
+## First server playtest
 
-## Programmable Talents
+- Make two disposable scenes with different backgrounds. Set both to Glass Shatter, 4500 ms, Only on Activate.
+- Connect one GM and at least one regular player with different token vision or zoom. Activate B from A; outgoing fragments should depict each respective client's A, reveal B under them, and never expose GM-only information.
+- Try scrolling/dragging mid-effect, then confirm controls are restored. Try A from B.
+- Test a slower loading scene, rapid second activation, and a different native transition type. No stuck overlay or input, no second activation, no second sound.
+- The larger crack and the crash should play exactly once; there should be no unrelated ult chime or Gepard dialogue. If one client is silent, check volume and interact with the browser before testing again.
+- If the dropdown is missing or the console shows a fallback warning, report the exact Foundry build and module version plus browser console message.
 
-- Every character has a GM-authored Talent script plus editable current and maximum Talent Points.
-- Held Talent Points reset to zero whenever combat starts; the configured maximum is preserved.
-- Talent scripts receive event-driven conditions for combat, turns, damage, Energy, Skill Points, Punchline, Skills, Ultimates, Elation Actions, and Talent Point changes.
-- Scripts receive `event`, `punchline`, and actor-specific `talent.get/max/add/spend/set` helpers. Execution is GM-authoritative with recursion and duplicate-event protection.
-
-A Foundry Virtual Tabletop v14 module for D&D 5e that recreates Honkai: Star Rail-style Ultimate energy and interrupt turns.
-
-## Features
-
-- A reusable **Star Rail Materials** Item compendium containing Nameless Honor materials plus 95 HSR synthesis outputs, every required reagent, and a green unlock card for every bundled recipe.
-- Original HSR artwork for crafted items and reagents, with the original HSR effect retained in a GM-only description and a restrained D&D 5e adaptation shown to players.
-- Automatic, non-destructive installation of bundled HSR recipes into Party Crafting. Existing GM-customized recipes are preserved, and every card unlocks its corresponding recipe through the normal party-wide redemption rules.
-- The GM recipe menu lists and searches recipes; each opens in its own editor, and New Recipe opens a separate editor.
-- The GM Mission Manager shows mission cards by type. New missions begin hidden until activated, and missions completed after reward distribution move into the player's Archived Missions tab.
-- Character sheet settings group Energy, Ultimate, splash artwork, and orb controls together with quick section navigation. Phone wallpapers appear inside the app screen behind the buttons.
-- A movable and resizable circular Ultimate orb for every configured player character.
-- Bottom-to-top animated Energy fill.
-- Element-defined charging and fully charged colors inherited by every assigned character.
-- Green **Ultimate Ready** text at 100% Energy.
-- Per-user saved orb position, size, and visibility.
-- Automatic Energy gain when a character attacks or is attacked.
-- Configurable Energy score, maximum, and base gains.
-- Energy modifier: `floor((Energy Regen score - 10) / 2)`.
-- A GM-only Ultimate tab injected into D&D 5e character sheets.
-- Formatted Skill, Ultimate, and Elation Action chat cards.
-- A one-second, world-wide cinematic artwork splash (duration is configurable).
-- Temporary interrupt turns inserted into the Combat Tracker.
-- GM-defined custom Elements with uploaded icons and colors.
-- GM-defined Paths with browseable or drag-and-drop icons; assigned Element and Path badges appear beside the character portrait.
-- Immediate GM-only manual Energy override on each character's Ultimate tab.
-- Per-character GM-only Skill, Ultimate, and Elation Action description editors.
-- A left-side GM panel for live Energy, Punchline, Skill Point, Talent Point, and gain-value adjustments.
-- GM Action Advance turns that interrupt combat for a selected initiative participant, then resume the interrupted turn.
-- Per-token temporary Toughness weakness checklists in the GM panel. Permanent sheet selections remain checked and locked, targeted enemies are highlighted, and temporary weaknesses remain visible until reset.
-- Per-enemy temporary Toughness weaknesses from the GM panel, layered over permanent sheet selections.
-- Per-enemy and Scene-wide controls that remove temporary weaknesses and return to permanent selections without changing the NPC sheet configuration.
-- GM-only enemy Toughness bars with configurable maximum/current values and Element weaknesses.
-- Matching player Elements automatically deal Toughness damage equal to the attack's raw dice results, excluding flat modifiers.
-- Players can see enemy Toughness bars, but weakness dots remain hidden until that Element successfully deals Toughness damage.
-- Player-owned character attacks launched from hotbar macros can transmit their raw damage dice and selected targets to the GM-authoritative Toughness system.
-- Midi-QOL support, with a core D&D 5e chat-message fallback.
-- GM-authoritative socket handling for player Ultimate requests.
-
-## Installation
-
-Paste this manifest URL into Foundry's **Install Module** dialog:
-
-`https://github.com/Telynor/telys-star-rail-ultimates-v2/releases/latest/download/module.json`
-
-The GitHub repository is `telys-star-rail-ultimates-v2` under the `Telynor` account.
-
-## GitHub release setup
-
-1. Open the public GitHub repository named `telys-star-rail-ultimates-v2`.
-2. Upload the contents of this project to its `main` branch. `module.json` must be at the repository root.
-3. Push changes to `main` (or run the release workflow manually).
-4. The included GitHub Action reads the manifest version and automatically creates the matching release and installation ZIP.
-5. The ZIP contains `module.json` at its root, as Foundry requires.
-
-## Using the module
-
-1. Enable the module in a D&D 5e world.
-2. As GM, open **Game Settings → Configure Settings → Module Settings → Manage Elements** and create the campaign's Elements.
-3. Open a player character sheet and select the GM-only **Ultimate** tab.
-4. Enable the character, set Energy values and gains, write its ability descriptions, upload HUD and splash artwork, and assign an Element and Path.
-5. Save. Owners of that actor receive an orb automatically. Use the HUD toggle in the Token Controls toolbar if an orb is closed.
-6. At full Energy, click the orb to trigger the splash, interrupt turn, and formatted Ultimate chat card.
-
-## Energy rules
-
-For both attack and attacked gains:
-
-`final gain = max(0, configured base gain + Energy Regen modifier)`
-
-The modifier is calculated like a D&D ability modifier:
-
-`floor((Energy Regen score - 10) / 2)`
-
-"Attacked" can be configured per actor to mean either targeted or hit. Midi-QOL provides exact hit detection. Without Midi-QOL, the module uses targets recorded on the D&D 5e chat message; if hit data is unavailable, the configured targeted/hit fallback is used.
-
-## Notes
-
-- A connected GM must be present for player activation requests and authoritative Energy automation.
-- Character and unlinked-token actors are supported, but actor ownership controls who sees each orb.
-- The module stores its data in Foundry flags and does not modify the D&D 5e system schema.
-- Prevent duplicate attack awards by letting Midi-QOL take priority whenever it is active.
-
-## Updating
-
-When publishing a new version, change `version` and the release filename in `module.json`, then create a matching GitHub release tag.
-
-## Menu shortcuts and phone wallpapers
-
-Open **Game Settings → Configure Settings → Tely's Star Rail Ultimates → Menu Keyboard Shortcuts** to record a shortcut for each menu. Each user's shortcuts are personal; only GMs see and can bind GM menus. Existing Foundry and module shortcuts are checked before saving a new combination. The same actions are also available in Foundry's Configure Controls panel.
-
-In the **Phone Hub Designer**, use **Each Character's Wallpaper** to browse and save an image for each PC. Each card saves only that character's wallpaper. Select **Edit Phone** to set its crop, position, zoom, and button layout.
-
-In a character's GM-only **Character Settings → Enhanced Stance**, enable the controls and choose replacement Combat HUD, Skill, Talent, and initiative portraits. Check **Enhance Ultimate** for alternate splash and orb art, an alternate description, and an extra effect posted to chat. The GM panel then shows an ON/OFF button for that character; OFF immediately uses the original artwork and Ultimate text again.
-
-## Star Rail Materials compendium maintenance
-
-The editable Item sources live in `packs/_source/star-rail-materials`; the normalized recipe source is `data/hsr-recipe-catalog.json`. After changing either the catalog or the conversion rules in `tools/build-star-rail-materials.mjs`, run `npm install` once and then `npm run build:materials` to rebuild the Foundry LevelDB pack and `data/star-rail-recipes.json`. HSR item and recipe IDs are stored in module flags so future additions can be deduplicated reliably. Increment `HSR_RECIPE_CATALOG_VERSION` when shipping catalog changes so existing worlds receive only newly bundled recipes without overwriting GM edits.
-- Cinematic Ultimate title cards with configurable title/subtitle placement, custom TTF/OTF/WOFF fonts, geometric accents, and live preview
-- Title-card squares and underline automatically inherit the assigned Element's charging color
-- Editable Energy Regen ability card beside the six standard character abilities; all automatic Energy gains use its D&amp;D-style modifier
-- GM-only Aha Instant floating button with configurable artwork, color, and synchronized WebM playback beneath the Foundry interface
+## Tests
+`node --test tests/compositor.test.mjs` runs pure geometry/registry tests. The optional browser harness uses real Pixi 7.4.3 and headless Chromium with two synthetic client views and several aspect ratios; see tests/browser-harness.html and tests/browser-test.cjs. Media assets are in the install ZIP.
