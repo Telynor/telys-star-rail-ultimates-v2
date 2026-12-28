@@ -14,7 +14,8 @@
 .tsru-hsr-turn.is-finality .tsru-hsr-turn-card>em{color:#e3c7ff;text-shadow:0 0 7px #b36aff}
 .tsru-ability-chat-finality header{background:linear-gradient(100deg,#38214c,#171320);color:#e2c8ff;border-color:#b36aff}
 .tsru-finality-cinematic{position:fixed;inset:0;z-index:100000;display:grid;place-items:center;pointer-events:none;overflow:hidden;background:transparent}
-.tsru-finality-clock-stage{position:relative;width:min(100vw,177.77778vh);height:min(100vh,56.25vw);overflow:hidden}
+/* Stretch the entire alpha clip to the viewport; do not letterbox the stage. */
+.tsru-finality-clock-stage{position:absolute;inset:0;width:100%;height:100%;overflow:hidden}
 .tsru-finality-clock-stage video,.tsru-finality-clock-art{position:absolute;inset:0;width:100%;height:100%;object-fit:fill;z-index:2;border:0;pointer-events:none}
 .tsru-finality-clock-portrait{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:45%;aspect-ratio:1;border-radius:50%;background:#170e2c;overflow:hidden;z-index:1}
 .tsru-finality-clock-portrait img{width:100%;height:100%;max-width:none;object-fit:cover;display:block;border:0}

@@ -106,7 +106,7 @@ export function playClock(payload, {preview=false, host=document.body}={}) {
   root.className=`tsru-finality-cinematic ${preview?"is-preview":""}`;
   root.innerHTML=`<div class="tsru-finality-clock-stage">${portraitMarkup(payload.portrait,normalizeConfig(payload))}<video playsinline preload="auto" src="${CLOCK_VIDEO}"></video></div>`;
   host.append(root);
-  const video=root.querySelector("video"), stage=root.querySelector(".tsru-finality-clock-stage"), portrait=root.querySelector(".tsru-finality-clock-portrait");
+  const video=root.querySelector("video"), portrait=root.querySelector(".tsru-finality-clock-portrait");
   let stopped=false,raf=0,frameCallback=0,visualResolve;
   const visualDone=new Promise(resolve=>visualResolve=resolve);
   const remove=()=>{visualResolve();if(stopped)return;stopped=true;cancelAnimationFrame(raf);if(frameCallback)video.cancelVideoFrameCallback?.(frameCallback);clearTimeout(timer);video.pause();video.removeAttribute("src");video.load();root.remove();if(currentOverlay===remove){currentOverlay=null;currentOverlaySerial="";}};
@@ -115,8 +115,11 @@ export function playClock(payload, {preview=false, host=document.body}={}) {
   const displayFrame=time=>{
     if(stopped)return;
     const {radius,opacity}=clockAperture(time);
-    const d=radius*2*stage.clientHeight*1.035;
-    portrait.style.width=portrait.style.height=`${d}px`;
+    // The source is 1920×1080. Normalize each axis independently so the
+    // portrait aperture stretches with the clip, including mid-play resizes.
+    const diameter=radius*2*1.035;
+    portrait.style.width=`${diameter*100*9/16}%`;
+    portrait.style.height=`${diameter*100}%`;
     portrait.style.opacity=String(opacity);
     root.dataset.finalityFrameTime=String(time);
     // A transparent video tail keeps its audio but doesn't cover or intercept gameplay.

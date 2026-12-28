@@ -95,6 +95,7 @@ jobs:
         timeout-minutes: 10
         run: |
           node tests/alternate-orb-ui.cjs
+          node tests/finality-viewport-ui.cjs
           node tests/ability-score-ui.cjs
           DND5E_SOURCE_ROOT=.test-dnd5e node tests/summoning-ui.cjs
           node tests/help-ui.cjs
