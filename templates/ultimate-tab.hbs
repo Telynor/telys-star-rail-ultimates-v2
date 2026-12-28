@@ -2,6 +2,11 @@
   <div class="tsru-config-panel">
     <header class="tsru-config-heading"><div><h2><i class="fas fa-burst"></i> Character Settings</h2><p>Energy, Ultimate, artwork, combat UI, abilities, and encounter settings in one place.</p></div><span class="tsru-gm-badge">GM ONLY</span></header>
 
+    <div class="tsru-config-section" data-settings-page="combat">
+      <h3><i class="fas fa-hourglass-half"></i> Finality</h3>
+      <div class="tsru-field tsru-field-wide"><label><strong>Finality Leader &amp; Chorus</strong><small>Configure eligibility, clock portrait and preview, Finality Skill icon, Action text, Energy generation and Chorus duration.</small></label><button type="button" data-action="open-finality-settings"><i class="fas fa-hourglass-half"></i> Configure Finality Leader</button></div>
+    </div>
+
     <div class="tsru-config-section">
       <h3><i class="fas fa-users"></i> Party Membership</h3>
       <div class="tsru-field tsru-field-toggle"><span class="tsru-field-label"><strong>Is in the Main Party?</strong><small>Main-party turns finish before queued Ultimates begin. Unchecked DMPCs are not treated as allied turns.</small></span><input type="checkbox" name="mainParty" {{checked config.mainParty}}></div>

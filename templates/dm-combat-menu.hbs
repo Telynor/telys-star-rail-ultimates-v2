@@ -3,6 +3,7 @@
     {{#each tabs}}<button type="button" class="{{#if active}}active{{/if}}" data-dm-tab="{{id}}" aria-selected="{{active}}"><i class="{{icon}}"></i><span>{{label}}</span></button>{{/each}}
   </nav>
   <section class="tsru-dm-scroll" data-dm-scroll>
+    {{#if finalityTab}}<article class="tsru-dm-card"><h3>Finality testing</h3>{{{finalityControls}}}</article>{{/if}}
     {{#if ultimatesTab}}
       {{#each alternateActors}}<article class="tsru-dm-card"><h3>{{name}}</h3>{{{controls}}}</article>{{else}}<p class="tsru-dm-empty">Enable Alternate Ultimate in a character's HSR Settings to add their counters here.</p>{{/each}}
     {{/if}}

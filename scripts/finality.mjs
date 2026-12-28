@@ -21,14 +21,41 @@ export function normalizeConfig(raw={}) {
 export const configFor = actor => normalizeConfig(actor?.getFlag?.(ID,CONFIG)??{});
 export function normalizeState(raw={}) {
   return {leader:String(raw.leader??""), energy:Math.round(clamp(raw.energy??0,0,ENERGY_MAX)), phase:["charging","animating","turn","chorus"].includes(raw.phase)?raw.phase:"charging",
-    serial:String(raw.serial??""), temporary:String(raw.temporary??""), resumeId:String(raw.resumeId??""),
+    serial:String(raw.serial??""), temporary:String(raw.temporary??""), resumeId:String(raw.resumeId??""), gmOverride:Boolean(raw.gmOverride), forced:Boolean(raw.forced), restoreEnergy:Math.round(clamp(raw.restoreEnergy??0,0,ENERGY_MAX)),
     resumeRound:Math.max(0,Number(raw.resumeRound)||0), expiresRound:Math.max(0,Number(raw.expiresRound)||0)};
 }
 export const stateFor = combat => normalizeState(combat?.getFlag?.(ID,FLAG)??{});
 export const isFinalityTurn = combatant => Boolean(combatant?.getFlag?.(ID,"temporaryFinality"));
 export const isLeader = (actor,combat=globalThis.game?.combat) => Boolean(combat?.started && key(actor) && stateFor(combat).leader===key(actor));
 export const isContraTime = isLeader;
-export const leaderCombatant = (combat,leader=stateFor(combat).leader) => [...(combat?.combatants??[])].find(c=>!isFinalityTurn(c)&&!c.getFlag?.(ID,"temporaryUltimate")&&!c.getFlag?.(ID,"actionAdvance")&&key(c.actor)===leader);
+export const isNaturalCombatant=c=>Boolean(["character","npc"].includes(c?.actor?.type)&&key(c.actor)&&!isFinalityTurn(c)&&!["temporaryUltimate","actionAdvance","talentTurnCombatant","ahaInstantCombatant","elationActionCombatant"].some(flag=>c.getFlag?.(ID,flag)));
+export const leaderCombatant = (combat,leader=stateFor(combat).leader) => [...(combat?.combatants??[])].find(c=>isNaturalCombatant(c)&&key(c.actor)===leader);
+export function gmControlData(combat){
+  const f=stateFor(combat),choices=[];
+  const seenActors=new Set();
+  if(combat?.started)for(const c of combat.combatants??[]){
+    if(!isNaturalCombatant(c)||seenActors.has(key(c.actor)))continue;
+    seenActors.add(key(c.actor));choices.push({value:key(c.actor),name:c.name||c.actor.name,type:c.actor.type});
+  }
+  const hasLeader=choices.some(c=>c.value===f.leader);
+  return {choices,leader:hasLeader?f.leader:"",phase:f.phase,forced:f.forced,energy:f.energy,canPick:Boolean(combat?.started&&f.phase==="charging"),canForce:Boolean(combat?.started&&(f.forced||(hasLeader&&f.phase==="charging")))};
+}
+export function gmControlsMarkup(combat){
+  const d=gmControlData(combat),status=d.forced?"Forced — "+d.phase:d.phase==="charging"?(d.leader?"Charging "+d.energy+"/1000":"No leader"):d.phase;
+  return `<div class="tsru-finality-gm-controls"><label>Finality Leader<select data-finality-gm-leader ${d.canPick?"":"disabled"}><option value="">— Select a combatant —</option>${d.choices.map(c=>`<option value="${esc(c.value)}" ${d.leader===c.value?"selected":""}>${esc(c.name)} (${c.type==="npc"?"NPC":"PC"})</option>`).join("")}</select></label><button type="button" data-finality-gm-force aria-pressed="${d.forced}" class="${d.forced?"is-forced":""}" ${d.canForce?"":"disabled"}><i class="fas fa-hourglass-half"></i> ${d.forced?"End Forced Finality":"Force Finality Active"}</button><small data-finality-gm-status>${esc(status)}</small><small>GM testing: bypasses Energy, plays the clock and adds the Finality Action turn. Turn off to restore the previous Energy.</small></div>`;
+}
+export function bindGMControls(root,refresh=()=>{}){
+  if(!root?.querySelectorAll)return;
+  for(const select of root.querySelectorAll("[data-finality-gm-leader]"))select.addEventListener("change",async()=>{
+    select.disabled=true;
+    try{await setCombatLeader(game.combat,select.value);}catch(error){ui.notifications.warn(error.message);}finally{refresh();}
+  });
+  for(const button of root.querySelectorAll("[data-finality-gm-force]"))button.addEventListener("click",async()=>{
+    button.disabled=true;
+    try{if(!await toggleForcedFinality(game.combat))ui.notifications.warn("Choose a Finality Leader in active combat and finish any pending interrupt first.");}
+    catch(error){ui.notifications.error(error.message);}finally{refresh();}
+  });
+}
 export const ready = (actor,combat=globalThis.game?.combat) => isLeader(actor,combat)&&stateFor(combat).phase==="charging"&&stateFor(combat).energy>=ENERGY_MAX;
 export function gainFor(config, {matchesWeakness,reduction}) {
   if(config.gainMode==="weakness") return matchesWeakness ? config.gain : 0;
@@ -68,7 +95,7 @@ export function hudMarkup(actor,combat=globalThis.game?.combat,{sample=false}={}
 let runtime=null;
 let preloaded=null;
 const seen=new Set();
-let currentOverlay=null;
+let currentOverlay=null, currentOverlaySerial="";
 export function preloadClock() {
   if(!globalThis.document)return;
   if(!preloaded){preloaded=document.createElement("video");preloaded.preload="auto";preloaded.src=CLOCK_VIDEO;preloaded.load();}
@@ -82,9 +109,9 @@ export function playClock(payload, {preview=false, host=document.body}={}) {
   const video=root.querySelector("video"), stage=root.querySelector(".tsru-finality-clock-stage"), portrait=root.querySelector(".tsru-finality-clock-portrait");
   let stopped=false,raf=0,frameCallback=0,visualResolve;
   const visualDone=new Promise(resolve=>visualResolve=resolve);
-  const remove=()=>{visualResolve();if(stopped)return;stopped=true;cancelAnimationFrame(raf);if(frameCallback)video.cancelVideoFrameCallback?.(frameCallback);clearTimeout(timer);video.pause();video.removeAttribute("src");video.load();root.remove();if(currentOverlay===remove)currentOverlay=null;};
+  const remove=()=>{visualResolve();if(stopped)return;stopped=true;cancelAnimationFrame(raf);if(frameCallback)video.cancelVideoFrameCallback?.(frameCallback);clearTimeout(timer);video.pause();video.removeAttribute("src");video.load();root.remove();if(currentOverlay===remove){currentOverlay=null;currentOverlaySerial="";}};
   const timer=setTimeout(remove,12000);
-  if(!preview)currentOverlay=remove;
+  if(!preview){currentOverlay=remove;currentOverlaySerial=payload.serial;}
   const displayFrame=time=>{
     if(stopped)return;
     const {radius,opacity}=clockAperture(time);
@@ -105,7 +132,7 @@ export function playClock(payload, {preview=false, host=document.body}={}) {
   remove.visualDone=visualDone;
   return remove;
 }
-export function stopClock(){currentOverlay?.();clearDamageMarks();}
+export function stopClock(serial=""){if(!serial||currentOverlaySerial===serial)currentOverlay?.();clearDamageMarks();}
 function side(c){return c?.actor?.type==="character"?"ally":npcAllegiance(c?.actor,c?.token);}
 const locks=new Map(), gains=new Map();
 async function serialized(combat,fn){
@@ -149,6 +176,35 @@ export async function selectLeader(actor,combat=game.combat){
     if(f.leader===key(actor))return write(combat,{});
     return write(combat,{leader:key(actor),energy:configFor(actor).starting});});
 }
+// The GM panel is an encounter-only override; selecting an NPC or PC never changes its saved sheet eligibility.
+export async function setCombatLeader(combat,actorUuid){
+  if(!game.user.isGM||!runtime?.authority()||!combat?.started)throw Error("Only the active GM can select a Finality Leader in combat.");
+  return serialized(combat,async()=>{
+    const f=stateFor(combat);if(f.phase!=="charging")throw Error("End the current Finality activation before changing its leader.");
+    if(!actorUuid){clearDamageMarks();return write(combat,{});}
+    const c=leaderCombatant(combat,actorUuid);if(!c)throw Error("Choose a PC or NPC from the current combat.");
+    clearDamageMarks();
+    return write(combat,{leader:actorUuid,energy:f.leader===actorUuid?f.energy:configFor(c.actor).starting,gmOverride:true});
+  });
+}
+export async function toggleForcedFinality(combat){
+  if(!game.user.isGM||!runtime?.authority()||!combat?.started)throw Error("Only the active GM can force Finality in combat.");
+  const f=stateFor(combat);
+  if(f.forced)return endForcedFinality(combat);
+  if(f.phase!=="charging"||!leaderCombatant(combat))return false;
+  return activate(combat,f.leader,game.user.id,{force:true});
+}
+export async function endForcedFinality(combat){
+  if(!game.user.isGM||!runtime?.authority()||!combat?.started)return false;
+  return serialized(combat,async()=>{
+    const f=stateFor(combat);if(!f.forced)return false;
+    stopClock(f.serial);runtime.send({type:"finalityCancelClock",combatId:combat.id,serial:f.serial,sourceUserId:game.user.id});
+    const temporary=combat.combatants.get(f.temporary);if(temporary)await runtime.remove(temporary);
+    await write(combat,{...f,energy:f.restoreEnergy,phase:"charging",forced:false,restoreEnergy:0,serial:"",temporary:"",resumeId:"",resumeRound:0,expiresRound:0});
+    if(temporary)runtime.afterComplete?.(combat);
+    return true;
+  });
+}
 export async function setEnergy(combat,energy){
   if(!game.user.isGM||!runtime.authority()||!combat?.started)throw Error("Only the active GM can change Finality Energy.");
   return serialized(combat,async()=>{const f=stateFor(combat);if(!f.leader||f.phase!=="charging")return;return write(combat,{...f,energy});});
@@ -169,16 +225,16 @@ export async function request(actorUuid){
   if(runtime.authority())return activate(combat,actorUuid,game.user.id);
   runtime.send({type:"finalityActivate",combatId:combat.id,actorUuid,sourceUserId:game.user.id});
 }
-export async function activate(combat,actorUuid,userId){
+export async function activate(combat,actorUuid,userId,{force=false}={}){
   if(!runtime?.authority()||!combat?.started)return false;
   const leader=leaderCombatant(combat,actorUuid),actor=leader?.actor,user=game.users.get(userId);
-  if(!actor||!user||(!user.isGM&&!actor.testUserPermission(user,"OWNER")))return false;
+  if(!actor||!user||(force&&!user.isGM)||(!user.isGM&&!actor.testUserPermission(user,"OWNER")))return false;
   let playback,visualDone;
   await serialized(combat,async()=>{
-    const f=stateFor(combat);if(!ready(actor,combat)||!configFor(actor).eligible||runtime.busy(combat))return;
+    const f=stateFor(combat);if(!isLeader(actor,combat)||f.phase!=="charging"||(!force&&(!ready(actor,combat)||(!configFor(actor).eligible&&!f.gmOverride)))||runtime.busy(combat))return;
     const current=combat.combatant;if(!current)return;
     const serial=foundry.utils.randomID(), c=configFor(actor);
-    await write(combat,{...f,phase:"animating",serial,energy:0,resumeId:current.id,resumeRound:combat.round,expiresRound:combat.round+c.rounds});
+    await write(combat,{...f,phase:"animating",serial,energy:0,forced:force,restoreEnergy:force?f.energy:0,resumeId:current.id,resumeRound:combat.round,expiresRound:combat.round+c.rounds});
     playback={type:"finalityClock",combatId:combat.id,serial,sourceUserId:game.user.id,startedAt:Date.now()+100,portrait:portraitImage(actor,c),x:c.x,y:c.y,zoom:c.zoom};
     runtime.send(playback);visualDone=(runtime.play??playClock)(playback)?.visualDone;
   });
@@ -190,7 +246,7 @@ export async function activate(combat,actorUuid,userId){
     const f=stateFor(combat);
     if(!combat.started||!game.combats.get(combat.id)||f.serial!==playback.serial||f.phase!=="animating")return false;
     if(combat.combatant?.id!==f.resumeId||combat.round!==f.resumeRound||!leaderCombatant(combat,actorUuid)){
-      await write(combat,{...f,phase:"charging",energy:ENERGY_MAX,serial:""});return false;
+      await write(combat,{...f,phase:"charging",energy:f.forced?f.restoreEnergy:ENERGY_MAX,forced:false,restoreEnergy:0,serial:""});return false;
     }
     let temporary;
     try{
@@ -201,7 +257,7 @@ export async function activate(combat,actorUuid,userId){
       return true;
     }catch(error){
       if(temporary)await runtime.remove(temporary);
-      await write(combat,{...f,phase:"charging",energy:ENERGY_MAX,serial:"",temporary:""});
+      await write(combat,{...f,phase:"charging",energy:f.forced?f.restoreEnergy:ENERGY_MAX,forced:false,restoreEnergy:0,serial:"",temporary:""});
       throw error;
     }
   });
@@ -233,12 +289,12 @@ export async function handleTurn(combat){
     }
     return true;
   }
-  if(f.phase==="chorus"&&combat.round>=f.expiresRound&&(combat.combatant?.id===f.resumeId||combat.round>f.expiresRound||!combat.combatants.get(f.resumeId)))await serialized(combat,()=>write(combat,{...stateFor(combat),phase:"charging",serial:"",resumeId:"",expiresRound:0}));
+  if(f.phase==="chorus"&&!f.forced&&combat.round>=f.expiresRound&&(combat.combatant?.id===f.resumeId||combat.round>f.expiresRound||!combat.combatants.get(f.resumeId)))await serialized(combat,()=>write(combat,{...stateFor(combat),phase:"charging",serial:"",resumeId:"",expiresRound:0}));
   return false;
 }
 export async function startCombat(combat){
   if(!runtime?.authority()||!combat?.started||stateFor(combat).leader)return;
-  const eligible=[...(combat.combatants??[])].filter(c=>configFor(c.actor).eligible&&!isFinalityTurn(c));
+  const eligible=[...(combat.combatants??[])].filter(c=>isNaturalCombatant(c)&&configFor(c.actor).eligible);
   if(eligible.length===1)await write(combat,{leader:key(eligible[0].actor),energy:configFor(eligible[0].actor).starting});
 }
 export async function removeLeaderIfMissing(combat){
@@ -250,7 +306,7 @@ export async function removeLeaderIfMissing(combat){
 export async function recover(combat){
   if(!runtime?.authority()||!combat?.started)return;
   const f=stateFor(combat);
-  if(f.phase==="animating")await write(combat,{...f,phase:"charging",energy:ENERGY_MAX,serial:""});
+  if(f.phase==="animating")await write(combat,{...f,phase:"charging",energy:f.forced?f.restoreEnergy:ENERGY_MAX,forced:false,restoreEnergy:0,serial:""});
   else if(f.phase==="turn"&&!combat.combatants.get(f.temporary))await write(combat,{...f,phase:"chorus",temporary:""});
 }
 export async function socket(payload){
@@ -258,9 +314,16 @@ export async function socket(payload){
   const combat=game.combats.get(payload.combatId);
   if(payload.type==="finalityDamageMark"&&game.users.get(payload.sourceUserId)?.isGM)receiveDamageMark(payload,combat);
   if(payload.type==="finalityClock"&&game.users.get(payload.sourceUserId)?.isGM&&game.user.id!==payload.sourceUserId&&combat?.id===game.combat?.id)playClock(payload);
+  if(payload.type==="finalityCancelClock"&&game.users.get(payload.sourceUserId)?.isGM&&game.user.id!==payload.sourceUserId&&combat?.id===game.combat?.id)stopClock(payload.serial);
   if(payload.type==="finalityActivate"&&runtime?.authority())await activate(combat,payload.actorUuid,payload.sourceUserId);
   if(payload.type==="finalityComplete"&&runtime?.authority())await complete(combat,payload.temporaryId,payload.sourceUserId);
   return true;
+}
+export function bindSheetControls(root,actor){
+  for(const button of root?.querySelectorAll?.('[data-action="open-finality-settings"]')??[]){
+    if(button.dataset.finalityBound)continue;button.dataset.finalityBound="true";
+    button.addEventListener("click",event=>{event.preventDefault();openConfig(actor);});
+  }
 }
 export function openConfig(actor){
   if(!game.user.isGM)return;

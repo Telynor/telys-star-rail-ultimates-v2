@@ -1,7 +1,9 @@
 # Tely's Star Rail Ultimates
 
-## Finality Leader (preview.47 playtest)
+## Finality Leader (preview.48 playtest)
 
+- Character Settings → Combat → Finality is searchable and opens the same Finality editor as the hourglass control in PC/NPC Actor sheet headers.
+- Both the Star Rail GM Panel and HSR DM Combat menu (Finality tab) have a combat-scoped leader picker and Force Finality Active. Select any natural PC or NPC combatant; the force toggle bypasses Energy, runs the normal clock and extra turn, holds Chorus after completion, and restores pre-test Energy when turned off. No saved eligibility changes are made by the picker.
 - The hourglass control in PC and NPC Actor sheet headers opens Finality settings. Enable eligibility, choose clock portrait and skill icon, adjust portrait X/Y/zoom, preview the animation and enter the Finality Action text. Portrait framing follows the decoded clock aperture and disappears behind the hourglass. The visual is 4 seconds; the original effect audio continues to its full decay.
 - In an active encounter, use **Save and make leader** from that control. If only one eligible Actor is present when combat starts, it becomes leader. One leader per combat, separate for every encounter. Set the charging gauge from 0 to 1,000 in the same dialog. The default weakness-based gain is 100 per unique matching attack that reduces Toughness, configurable or manual; allied and enemy factions charge only their own leader.
 - The purple-glowing Leader gains a separate circular Finality Skill button. Use the existing Combat HUD Designer to drag or numerically set its size/right/bottom globally. NPCs without a boss bar receive a portrait/HP HUD card; boss leaders use their existing boss HUD. At full charge, the owning player or active GM can activate the skill. The animation is world-synchronized, then a distinct Finality turn appears immediately after the interrupted turn and the configured chat card posts. Complete the Action to resume that turn. A one-cycle (configurable) Chorus status runs until the corresponding initiative boundary returns; no ordinary action or Ultimate charge is consumed.

@@ -9294,6 +9294,78 @@
       "label": "Configure Finality",
       "description": "GM only. Open this PC or NPC’s Finality Leader settings: eligibility, clock portrait framing and preview, action text, Energy gains and duration. During combat, save and assign the leader or clear the current leader. This configuration does not itself activate Finality.",
       "topic": "npc-controls"
+    },
+    {
+      "id": "character-data-action-open-finality-settings",
+      "kind": "control",
+      "scope": "character",
+      "selector": "[data-action=\"open-finality-settings\"]",
+      "label": "Configure Finality Leader",
+      "description": "Open the same Finality editor as the hourglass in the Actor’s header, with leader eligibility, clock portrait preview, skill icon, Action text and Energy configuration.",
+      "topic": "settings-search"
+    },
+    {
+      "id": "dm-data-dm-tab-finality",
+      "kind": "control",
+      "scope": "dm",
+      "selector": "[data-dm-tab=\"finality\"]",
+      "label": "Finality",
+      "description": "Open the combat-only leader picker and force activation controls.",
+      "topic": "dm-combat"
+    },
+    {
+      "id": "gm-data-finality-gm-leader",
+      "kind": "control",
+      "scope": "gm",
+      "selector": "[data-finality-gm-leader]",
+      "label": "Finality Leader",
+      "description": "GM only. Choose a natural PC or NPC currently in initiative as the combat’s Finality Leader. Does not modify persistent sheet eligibility. Clear the choice to remove the leader while charging.",
+      "topic": "gm-panel"
+    },
+    {
+      "id": "gm-data-finality-gm-force",
+      "kind": "control",
+      "scope": "gm",
+      "selector": "[data-finality-gm-force]",
+      "label": "Force Finality Active",
+      "description": "GM only. Bypass Energy and test the clock animation and extra Finality Action turn. Complete the action to hold Chorus; toggle off to end testing and restore the original Energy.",
+      "topic": "gm-panel"
+    },
+    {
+      "id": "gm-data-finality-gm-status",
+      "kind": "control",
+      "scope": "gm",
+      "selector": "[data-finality-gm-status]",
+      "label": "Finality status",
+      "description": "Shows current Energy, animation, extra turn or forced Chorus. The forced state remains active until the GM ends it.",
+      "topic": "gm-panel"
+    },
+    {
+      "id": "dm-data-finality-gm-leader",
+      "kind": "control",
+      "scope": "dm",
+      "selector": "[data-finality-gm-leader]",
+      "label": "Finality Leader",
+      "description": "GM only. Choose a natural PC or NPC currently in initiative as the combat’s Finality Leader. Does not modify persistent sheet eligibility. Clear the choice to remove the leader while charging.",
+      "topic": "dm-combat"
+    },
+    {
+      "id": "dm-data-finality-gm-force",
+      "kind": "control",
+      "scope": "dm",
+      "selector": "[data-finality-gm-force]",
+      "label": "Force Finality Active",
+      "description": "GM only. Bypass Energy and test the clock animation and extra Finality Action turn. Complete the action to hold Chorus; toggle off to end testing and restore the original Energy.",
+      "topic": "dm-combat"
+    },
+    {
+      "id": "dm-data-finality-gm-status",
+      "kind": "control",
+      "scope": "dm",
+      "selector": "[data-finality-gm-status]",
+      "label": "Finality status",
+      "description": "Shows current Energy, animation, extra turn or forced Chorus. The forced state remains active until the GM ends it.",
+      "topic": "dm-combat"
     }
   ]
 }

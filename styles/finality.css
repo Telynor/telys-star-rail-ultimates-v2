@@ -29,3 +29,6 @@
 .tsru-finality-config fieldset{display:grid;gap:5px}
 .tsru-finality-hud-npc .tsru-combat-party-ultimate-wrap,.tsru-finality-hud-npc .tsru-combat-party-talent{display:none}
 .tsru-finality-leader .tsru-boss-portrait{box-shadow:0 0 10px 3px #b36affbc,0 0 23px #aa64ff80}
+
+.tsru-finality-gm-controls{display:grid;grid-template-columns:minmax(0,1fr);gap:6px;margin:6px 0;min-width:0}
+.tsru-finality-gm-controls label{display:grid;gap:3px}.tsru-finality-gm-controls select{width:100%;min-width:0}.tsru-finality-gm-controls button.is-forced{box-shadow:0 0 10px #b36affb3;border-color:#b36aff}.tsru-finality-gm-controls [data-finality-gm-status]{color:#e3c7ff;font-weight:700}
