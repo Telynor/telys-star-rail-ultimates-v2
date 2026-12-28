@@ -1,3 +1,4 @@
+import * as finality from "./finality.mjs";
 import * as visualRefresh from "./visual-refresh.mjs";
 import {lightConeAttunementUpdate} from "./light-cone-equipment.mjs";
 import * as multitype from "./multitype.mjs";
@@ -355,6 +356,7 @@ const DEFAULT_COMBAT_HUD_DESIGN = Object.freeze({
   portraitLeft: 0, portraitRight: 25, portraitTop: 0, portraitBottom: 17,
   hpLeft: 22, hpRight: 0, hpBottom: 20, hpHeight: 9,
   orbRight: 7, orbBottom: 34, orbSize: 54,
+  finalityRight: 65, finalityBottom: 34, finalitySize: 50,
   talentLeft: 5, talentBottom: 20, talentSize: 32,
   nameLeft: 8, nameBottom: 0, nameWidth: 128
 });
@@ -1472,7 +1474,7 @@ async function beginTalentTurn(combatant) {
 }
 
 async function processTalentTurnQueue(combat) {
-  if (!isAuthority() || !combat?.started || state.talentTurnQueueLocks.has(combat.id) || combat.combatants.some(isTalentTurnCombatant)) return false;
+  if (!isAuthority() || !combat?.started || ["animating","turn"].includes(finality.stateFor(combat).phase) || state.talentTurnQueueLocks.has(combat.id) || combat.combatants.some(isTalentTurnCombatant)) return false;
   state.talentTurnQueueLocks.add(combat.id);
   try {
     queueReadyTalentTurns(combat);
@@ -1731,7 +1733,7 @@ async function createElationActionTurns(combat) {
   const seenActors = new Set();
   const eligible = combat.combatants.filter(combatant => {
     const actor = combatant.actor;
-    if (isAhaCombatant(combatant) || isElationActionCombatant(combatant) || combatant.getFlag(MODULE_ID, "temporaryUltimate") || actor?.type !== "character" || combatant.initiative === null) return false;
+    if (finality.isFinalityTurn(combatant) || isAhaCombatant(combatant) || isElationActionCombatant(combatant) || combatant.getFlag(MODULE_ID, "temporaryUltimate") || actor?.type !== "character" || combatant.initiative === null) return false;
     if (seenActors.has(actor.id) || getConfig(actor).pathId !== pathId) return false;
     seenActors.add(actor.id);
     return true;
@@ -1739,7 +1741,7 @@ async function createElationActionTurns(combat) {
 
   if (!eligible.length) { if (!await finishSpecialAha(combat)) await setPunchline(0); return []; }
   const ahaInitiative = Number(aha.initiative ?? -999);
-  const permanentTurns=combat.turns.filter(entry=>!isElationActionCombatant(entry)&&!isTalentTurnCombatant(entry)&&!entry.getFlag(MODULE_ID,"temporaryUltimate")&&!entry.getFlag(MODULE_ID,"actionAdvance")),ahaIndex=permanentTurns.findIndex(entry=>entry.id===aha.id),nextNatural=ahaIndex>=0?(permanentTurns[ahaIndex+1]??permanentTurns[0]??null):permanentTurns[0]??null,nextRound=ahaIndex>=0&&ahaIndex+1<permanentTurns.length?combat.round:Number(combat.round||0)+1;
+  const permanentTurns=combat.turns.filter(entry=>!isElationActionCombatant(entry)&&!isTalentTurnCombatant(entry)&&!finality.isFinalityTurn(entry)&&!entry.getFlag(MODULE_ID,"temporaryUltimate")&&!entry.getFlag(MODULE_ID,"actionAdvance")),ahaIndex=permanentTurns.findIndex(entry=>entry.id===aha.id),nextNatural=ahaIndex>=0?(permanentTurns[ahaIndex+1]??permanentTurns[0]??null):permanentTurns[0]??null,nextRound=ahaIndex>=0&&ahaIndex+1<permanentTurns.length?combat.round:Number(combat.round||0)+1;
   return combat.createEmbeddedDocuments("Combatant", eligible.map((source, index) => ({
     name: `ELATION ACTION — ${source.actor.name}`,
     actorId: source.actor.id,
@@ -1759,7 +1761,7 @@ async function syncAhaCombatants() {
 }
 
 async function maybeEnsureAhaCombatant(combat, {force = false} = {}) {
-  if (!isAuthority() || !combat || !getAhaConfig().elationEnabled || !getAhaConfig().initiativeEnabled) return null;
+  if (!isAuthority() || !combat || ["animating","turn"].includes(finality.stateFor(combat).phase) || !getAhaConfig().elationEnabled || !getAhaConfig().initiativeEnabled) return null;
   const hasRolledInitiative = combat.combatants.some(combatant => !isAhaCombatant(combatant) && combatant.initiative !== null);
   if (!force && !hasRolledInitiative) return null;
   try { return await ensureAhaCombatant(combat); }
@@ -3329,7 +3331,7 @@ function bossPhaseActorUuids(actor) {
 }
 
 function bossEncounter(combatant) {
-  if(!combatant || combatant.getFlag(MODULE_ID,"actionAdvance") || combatant.getFlag(MODULE_ID,"temporaryUltimate") || isTalentTurnCombatant(combatant) || isElationActionCombatant(combatant) || isAhaCombatant(combatant))return null;
+  if(!combatant || finality.isFinalityTurn(combatant) || combatant.getFlag(MODULE_ID,"actionAdvance") || combatant.getFlag(MODULE_ID,"temporaryUltimate") || isTalentTurnCombatant(combatant) || isElationActionCombatant(combatant) || isAhaCombatant(combatant))return null;
   const stored=combatant?.getFlag(MODULE_ID,"bossEncounter");
   // HUD renders only read this state. Cloning the complete Actor inventory on
   // every HP update is expensive; mutable transition snapshots are made below.
@@ -3666,6 +3668,7 @@ function carouselTurnKind(combatant) {
   if(isAhaCombatant(combatant))return "aha";
   if(isElationActionCombatant(combatant))return "elation";
   if(isTalentTurnCombatant(combatant))return "talent";
+  if(finality.isFinalityTurn(combatant))return "finality";
   if(combatant?.getFlag(MODULE_ID,"temporaryUltimate"))return "ultimate";
   if(combatant?.getFlag(MODULE_ID,"actionAdvance"))return "advance";
   return "normal";
@@ -3682,9 +3685,9 @@ class HsrInitiativeCarousel {
     const actorConfig=getConfig(combatant?.actor);
     const allied=npcRules.initiativeAlly(combatant);
     const customFrameColor=!npcRules.storedNpcAllegiance(combatant?.actor)&&initiativeFrameOverrideEnabled(actorConfig)?resolvedInitiativeFrameColor(actorConfig):"";
-    const labels={ultimate:"ULT",talent:"TALENT",advance:"ADV",elation:"ELATION",aha:"AHA"};
+    const labels={finality:"FINALITY",ultimate:"ULT",talent:"TALENT",advance:"ADV",elation:"ELATION",aha:"AHA"};
     const initiative=Number.isFinite(Number(combatant.initiative))?Number(combatant.initiative):"—";
-    return `<button type="button" class="tsru-hsr-turn tsru-initiative-art-mask ${active?"is-active":""} ${inserted?"is-inserted":""} ${allied?"is-ally":"is-enemy"} ${customFrameColor?"has-custom-frame":""} is-${kind} ${nextRound?"is-next-round":""}" data-combatant-id="${combatant.id}" title="${escapeHTML(displayName)} — Initiative ${initiative}" style="--portrait-x:${portrait.x}%;--portrait-y:${portrait.y}%;--portrait-scale:${portrait.scale/100};--portrait-flip:${portrait.flip?-1:1};${customFrameColor?`--turn-color:${customFrameColor};`:""}"><span class="tsru-hsr-turn-pointer"><i></i></span><span class="tsru-hsr-turn-card"><span class="tsru-initiative-art-layer"><img src="${escapeHTML(portrait.image)}" alt="${escapeHTML(displayName)}"></span><b>${escapeHTML(displayName)}</b>${labels[kind]?`<em>${labels[kind]}</em>`:""}<small>${initiative}</small></span></button>`;
+    return `<button type="button" class="tsru-hsr-turn tsru-initiative-art-mask ${finality.isLeader(combatant?.actor)?"tsru-finality-leader":""} ${active?"is-active":""} ${inserted?"is-inserted":""} ${allied?"is-ally":"is-enemy"} ${customFrameColor?"has-custom-frame":""} is-${kind} ${nextRound?"is-next-round":""}" data-combatant-id="${combatant.id}" title="${escapeHTML(displayName)} — Initiative ${initiative}" style="--portrait-x:${portrait.x}%;--portrait-y:${portrait.y}%;--portrait-scale:${portrait.scale/100};--portrait-flip:${portrait.flip?-1:1};${customFrameColor?`--turn-color:${customFrameColor};`:""}"><span class="tsru-hsr-turn-pointer"><i></i></span><span class="tsru-hsr-turn-card"><span class="tsru-initiative-art-layer"><img src="${escapeHTML(portrait.image)}" alt="${escapeHTML(displayName)}"></span><b>${escapeHTML(displayName)}</b>${labels[kind]?`<em>${labels[kind]}</em>`:""}<small>${initiative}</small></span></button>`;
   }
   render(){
     const config=getInitiativeCarouselConfig(),combat=game.combat;
@@ -3758,7 +3761,7 @@ class BossHud {
     const combat=game.combat;
     const bosses=combat ? combat.combatants.map(combatant=>({combatant,encounter:bossEncounter(combatant)})).filter(entry=>entry.encounter && !entry.encounter.defeated) : [];
     if(!bosses.length)return this.destroy();
-    if(!this.element){this.element=document.createElement("section");this.element.className="tsru-boss-hud";document.body.appendChild(this.element);this.attachBelowInterfaceUi();const layout=game.settings.get(MODULE_ID,"bossHudLayout")||{};this.element.style.left=`${layout.x??Math.max(20,(innerWidth-920)/2)}px`;this.element.style.top=`${clamp(Number(layout.y??54),0,innerHeight-40)}px`;this.element.addEventListener("pointerdown",event=>{const handle=event.target.closest(".tsru-boss-drag");if(!handle)return;event.preventDefault();const rect=this.element.getBoundingClientRect();this.drag={dx:event.clientX-rect.left,dy:event.clientY-rect.top};handle.setPointerCapture(event.pointerId);});this.element.addEventListener("pointermove",event=>{if(!this.drag)return;this.element.style.left=`${clamp(event.clientX-this.drag.dx,0,innerWidth-80)}px`;this.element.style.top=`${clamp(event.clientY-this.drag.dy,0,innerHeight-40)}px`;});this.element.addEventListener("pointerup",async event=>{if(!this.drag)return;this.drag=null;this.userMoved=true;const rect=this.element.getBoundingClientRect();await game.settings.set(MODULE_ID,"bossHudLayout",{x:Math.round(rect.left),y:Math.round(rect.top)});});}
+    if(!this.element){this.element=document.createElement("section");this.element.className="tsru-boss-hud";this.element.addEventListener("click",event=>{const b=event.target.closest("[data-tsru-finality-skill]");if(b)finality.request(b.dataset.tsruFinalitySkill);});document.body.appendChild(this.element);this.attachBelowInterfaceUi();const layout=game.settings.get(MODULE_ID,"bossHudLayout")||{};this.element.style.left=`${layout.x??Math.max(20,(innerWidth-920)/2)}px`;this.element.style.top=`${clamp(Number(layout.y??54),0,innerHeight-40)}px`;this.element.addEventListener("pointerdown",event=>{const handle=event.target.closest(".tsru-boss-drag");if(!handle)return;event.preventDefault();const rect=this.element.getBoundingClientRect();this.drag={dx:event.clientX-rect.left,dy:event.clientY-rect.top};handle.setPointerCapture(event.pointerId);});this.element.addEventListener("pointermove",event=>{if(!this.drag)return;this.element.style.left=`${clamp(event.clientX-this.drag.dx,0,innerWidth-80)}px`;this.element.style.top=`${clamp(event.clientY-this.drag.dy,0,innerHeight-40)}px`;});this.element.addEventListener("pointerup",async event=>{if(!this.drag)return;this.drag=null;this.userMoved=true;const rect=this.element.getBoundingClientRect();await game.settings.set(MODULE_ID,"bossHudLayout",{x:Math.round(rect.left),y:Math.round(rect.top)});});}
     this.attachBelowInterfaceUi();
     visualRefresh.replaceMarkupIfChanged(this.element,bosses.map(({combatant,encounter})=>{
       const actor=combatant.actor;
@@ -3770,7 +3773,7 @@ class BossHud {
       const orbs=Array.from({length:encounter.totalPhases},(_v,index)=>`<i class="${index<remaining?"is-active":""}"></i>`).join("");
       const portrait=bossPortraitConfig(actor);
       const weaknesses=toughness.enabled?getElements().filter(element=>effectiveToughnessWeaknesses(actor).includes(element.id)).map(element=>`<img src="${escapeHTML(element.icon||"icons/svg/aura.svg")}" title="${escapeHTML(element.name)}">`).join(""):"";
-      return `<article class="tsru-boss-entry" data-combatant-id="${combatant.id}" style="--boss-width:${design.bossHudWidth}px;--boss-health-h:${design.bossHudHealthHeight}px;--boss-toughness-h:${design.bossHudToughnessHeight}px;--boss-portrait-x:${portrait.x}%;--boss-portrait-y:${portrait.y}%;--boss-portrait-scale:${portrait.scale/100}"><div class="tsru-boss-drag" title="Move boss bar"><i class="fas fa-grip-lines"></i></div><div class="tsru-boss-portrait"><img src="${escapeHTML(portrait.image)}" alt="${escapeHTML(actor?.name||combatant.name)}"></div><div class="tsru-boss-main"><header><span class="tsru-boss-phases">${orbs}</span><strong>${escapeHTML(actor?.name||combatant.name)}</strong><span class="tsru-boss-weaknesses">${weaknesses}</span></header><div class="tsru-boss-health" style="--boss-hp:${percent}%"><i></i><span>${Math.round(percent)}%</span></div>${toughness.enabled?`<div class="tsru-boss-toughness" style="--boss-toughness:${toughnessPercent}%"><i></i></div>`:""}</div></article>`;
+      return `<article class="tsru-boss-entry ${finality.isLeader(actor,combat)?"tsru-finality-leader":""}" data-combatant-id="${combatant.id}" style="${combatHudDesignStyle()};--boss-width:${design.bossHudWidth}px;--boss-health-h:${design.bossHudHealthHeight}px;--boss-toughness-h:${design.bossHudToughnessHeight}px;--boss-portrait-x:${portrait.x}%;--boss-portrait-y:${portrait.y}%;--boss-portrait-scale:${portrait.scale/100}"><div class="tsru-boss-drag" title="Move boss bar"><i class="fas fa-grip-lines"></i></div><div class="tsru-boss-portrait"><img src="${escapeHTML(portrait.image)}" alt="${escapeHTML(actor?.name||combatant.name)}"></div><div class="tsru-boss-main"><header><span class="tsru-boss-phases">${orbs}</span><strong>${escapeHTML(actor?.name||combatant.name)}</strong><span class="tsru-boss-weaknesses">${weaknesses}</span></header><div class="tsru-boss-health" style="--boss-hp:${percent}%"><i></i><span>${Math.round(percent)}%</span></div>${toughness.enabled?`<div class="tsru-boss-toughness" style="--boss-toughness:${toughnessPercent}%"><i></i></div>`:""}</div>${finality.hudMarkup(actor,combat)}</article>`;
     }).join(""));
     return this;
   }
@@ -3833,6 +3836,7 @@ function getCombatHudDesign() {
   design.memberWidth = clamp(design.memberWidth, 100, 400);
   design.memberHeight = clamp(design.memberHeight, 80, 320);
   design.orbSize = clamp(design.orbSize, 24, 140);
+  design.finalitySize = clamp(design.finalitySize, 24, 140);
   design.talentSize = clamp(design.talentSize, 18, 100);
   design.hpHeight = clamp(design.hpHeight, 3, 30);
   return design;
@@ -3844,6 +3848,7 @@ function combatHudDesignStyle(design = getCombatHudDesign()) {
     "portrait-l": design.portraitLeft, "portrait-r": design.portraitRight, "portrait-t": design.portraitTop, "portrait-b": design.portraitBottom,
     "hp-l": design.hpLeft, "hp-r": design.hpRight, "hp-b": design.hpBottom, "hp-h": design.hpHeight,
     "orb-r": design.orbRight, "orb-b": design.orbBottom, "orb-size": design.orbSize,
+    "finality-r": design.finalityRight, "finality-b": design.finalityBottom, "finality-size": design.finalitySize,
     "talent-l": design.talentLeft, "talent-b": design.talentBottom, "talent-size": design.talentSize,
     "name-l": design.nameLeft, "name-b": design.nameBottom, "name-w": design.nameWidth
   };
@@ -3851,16 +3856,17 @@ function combatHudDesignStyle(design = getCombatHudDesign()) {
 }
 
 function combatHudDesignerPreview(actor = null, config = null, design = getCombatHudDesign()) {
+  const showFinality=actor===null||finality.isLeader(actor);
   actor ??= game.actors.find(entry => entry.type === "character") ?? null;
   config ??= actor ? getConfig(actor) : DEFAULT_CONFIG;
   const portrait = config.combatHudPortrait || actor?.img || "icons/svg/mystery-man.svg";
   const orb = config.ultimateButtonImage || config.orbImage || actor?.img || "icons/svg/mystery-man.svg";
   const talent = config.talentIcon || "icons/svg/aura.svg";
   const charge = alternateUltimateCharge(actor, config);
-  return `<article class="tsru-combat-party-member tsru-combat-hud-design-sample" style="${combatHudDesignStyle(design)};--hud-x:${clamp(config.combatHudPortraitX,0,100)}%;--hud-y:${clamp(config.combatHudPortraitY,0,100)}%;--hud-scale:${clamp(config.combatHudPortraitScale,50,300)/100};--hud-flip:${config.combatHudPortraitFlip ? -1 : 1};--tsru-ultimate-x:${config.ultimateButtonAdjustEnabled ? clamp(config.ultimateButtonX,0,100) : 50}%;--tsru-ultimate-y:${config.ultimateButtonAdjustEnabled ? clamp(config.ultimateButtonY,0,100) : 50}%;--tsru-ultimate-scale:${(config.ultimateButtonAdjustEnabled ? clamp(config.ultimateButtonScale,50,400) : 100)/100};--energy:72%;--energy-color:#20e6ff;--hp:78%">
+  return `<article class="tsru-combat-party-member tsru-combat-hud-design-sample ${showFinality?"tsru-finality-leader":""}" style="${combatHudDesignStyle(design)};--hud-x:${clamp(config.combatHudPortraitX,0,100)}%;--hud-y:${clamp(config.combatHudPortraitY,0,100)}%;--hud-scale:${clamp(config.combatHudPortraitScale,50,300)/100};--hud-flip:${config.combatHudPortraitFlip ? -1 : 1};--tsru-ultimate-x:${config.ultimateButtonAdjustEnabled ? clamp(config.ultimateButtonX,0,100) : 50}%;--tsru-ultimate-y:${config.ultimateButtonAdjustEnabled ? clamp(config.ultimateButtonY,0,100) : 50}%;--tsru-ultimate-scale:${(config.ultimateButtonAdjustEnabled ? clamp(config.ultimateButtonScale,50,400) : 100)/100};--energy:72%;--energy-color:#20e6ff;--hp:78%">
     <div class="tsru-combat-party-portrait"><img src="${escapeHTML(portrait)}" alt=""></div><strong class="tsru-combat-party-name">${escapeHTML(actor?.name || "Character Preview")}</strong>
     <div class="tsru-combat-party-hp"><i></i><span>78/100</span></div><div class="tsru-combat-party-talent"><img src="${escapeHTML(talent)}" alt=""><strong>2/7</strong></div>
-    <div class="tsru-combat-party-ultimate-wrap"><button type="button" class="${charge.alternate ? "is-alternate" : ""}" disabled>${charge.alternate ? renderAlternateOrb(getAlternateOrb(actor, alternateUltimateForm(config)), getAlternateOrbStates(actor, alternateUltimateForm(config))) : `<span class="tsru-hud-orb-fill"></span><img src="${escapeHTML(orb)}" alt="">`}<strong>${charge.alternate ? `${charge.current}/${charge.total}` : "72%"}</strong></button></div></article>`;
+    ${showFinality?finality.hudMarkup(actor,null,{sample:true}):""}<div class="tsru-combat-party-ultimate-wrap"><button type="button" class="${charge.alternate ? "is-alternate" : ""}" disabled>${charge.alternate ? renderAlternateOrb(getAlternateOrb(actor, alternateUltimateForm(config)), getAlternateOrbStates(actor, alternateUltimateForm(config))) : `<span class="tsru-hud-orb-fill"></span><img src="${escapeHTML(orb)}" alt="">`}<strong>${charge.alternate ? `${charge.current}/${charge.total}` : "72%"}</strong></button></div></article>`;
 }
 
 function ultimateArtworkPreview(actor, config) {
@@ -3872,7 +3878,7 @@ function activateCombatHudDesignCanvas(root, design, rerender) {
   const preview = root.find("[data-tsru-design-preview]");
   const decorate = () => {
     const sample = preview.find(".tsru-combat-hud-design-sample");
-    const parts = [[sample,"member"],[sample.find(".tsru-combat-party-portrait"),"portrait"],[sample.find(".tsru-combat-party-hp"),"hp"],[sample.find(".tsru-combat-party-ultimate-wrap"),"orb"],[sample.find(".tsru-combat-party-talent"),"talent"],[sample.find(".tsru-combat-party-name"),"name"]];
+    const parts = [[sample,"member"],[sample.find(".tsru-combat-party-portrait"),"portrait"],[sample.find(".tsru-combat-party-hp"),"hp"],[sample.find(".tsru-combat-party-ultimate-wrap"),"orb"],[sample.find(".tsru-finality-bubble"),"finality"],[sample.find(".tsru-combat-party-talent"),"talent"],[sample.find(".tsru-combat-party-name"),"name"]];
     for (const [element,key] of parts) if (element.length) { element.attr("data-hud-design-part",key); if (!element.children(".tsru-hud-design-resize").length) element.append('<i class="tsru-hud-design-resize" title="Drag to resize"></i>'); }
   };
   decorate();
@@ -3897,6 +3903,7 @@ function activateCombatHudDesignCanvas(root, design, rerender) {
     if (part==="portrait") { if(resize){set("portraitRight",original.portraitRight-dx);set("portraitBottom",original.portraitBottom-dy);}else{set("portraitLeft",original.portraitLeft+dx);set("portraitRight",original.portraitRight-dx);set("portraitTop",original.portraitTop+dy);set("portraitBottom",original.portraitBottom-dy);} }
     if (part==="hp") { if(resize){set("hpRight",original.hpRight-dx);set("hpHeight",original.hpHeight+dy);}else{set("hpLeft",original.hpLeft+dx);set("hpRight",original.hpRight-dx);set("hpBottom",original.hpBottom-dy);} }
     if (part==="orb") { if(resize)set("orbSize",original.orbSize+dx);else{set("orbRight",original.orbRight-dx);set("orbBottom",original.orbBottom-dy);} }
+    if (part==="finality") { if(resize)set("finalitySize",original.finalitySize+dx);else{set("finalityRight",original.finalityRight-dx);set("finalityBottom",original.finalityBottom-dy);} }
     if (part==="talent") { if(resize)set("talentSize",original.talentSize+dx);else{set("talentLeft",original.talentLeft+dx);set("talentBottom",original.talentBottom-dy);} }
     if (part==="name") { if(resize)set("nameWidth",original.nameWidth+dx);else{set("nameLeft",original.nameLeft+dx);set("nameBottom",original.nameBottom-dy);} }
     rerender(); decorate();
@@ -3909,7 +3916,7 @@ async function openCombatHudDesigner() {
   const design = getCombatHudDesign();
   const labels = {
     memberWidth:"Character width",memberHeight:"Character height",portraitLeft:"Portrait left",portraitRight:"Portrait right",portraitTop:"Portrait top",portraitBottom:"Portrait bottom",
-    hpLeft:"HP left",hpRight:"HP right",hpBottom:"HP bottom",hpHeight:"HP height",orbRight:"Orb right",orbBottom:"Orb bottom",orbSize:"Orb size",
+    hpLeft:"HP left",hpRight:"HP right",hpBottom:"HP bottom",hpHeight:"HP height",orbRight:"Orb right",orbBottom:"Orb bottom",orbSize:"Orb size",finalityRight:"Finality right",finalityBottom:"Finality bottom",finalitySize:"Finality size",
     talentLeft:"Talent left",talentBottom:"Talent bottom",talentSize:"Talent size",nameLeft:"Name left",nameBottom:"Name bottom",nameWidth:"Name width"
   };
   const fields = Object.entries(labels).map(([key,label]) => `<label><span>${label}</span><input type="number" name="${key}" min="0" max="400" value="${design[key]}"></label>`).join("");
@@ -3942,7 +3949,7 @@ function combatPartyActors() {
   if (!combat?.started) return [];
   const seen = new Set();
   const actors = Array.from(combat.combatants ?? []).filter(combatant => {
-    if (!game.user.isGM && (combatant.hidden || combatant.token?.hidden)) return false;
+    if (finality.isFinalityTurn(combatant)||!game.user.isGM && (combatant.hidden || combatant.token?.hidden)) return false;
     const actor = combatant.actor;
     if (!actor || actor.type !== "character" || seen.has(actor.id)) return false;
     seen.add(actor.id);
@@ -3984,6 +3991,9 @@ class CombatPartyHud {
   constructor() { this.element = null; this.drag = null; }
   render() {
     const actors = combatPartyActors();
+    const leaderEntry=finality.leaderCombatant(game.combat);
+    if(leaderEntry?.actor?.type==="npc"&&!bossEncounter(leaderEntry)&&
+      (game.user.isGM||(!leaderEntry.hidden&&!leaderEntry.token?.hidden))&&!actors.some(actor=>actor.uuid===leaderEntry.actor.uuid))actors.push(leaderEntry.actor);
     if (!actors.length) return this.destroy();
     if (!this.element) {
       this.element = document.createElement("section");
@@ -4022,6 +4032,8 @@ class CombatPartyHud {
           if (action === "larger") await saveCombatPartyHudLayout({scale: clamp(layout.scale + .1, .5, 1.75)});
           return refreshCombatPartyHud();
         }
+        const finalityButton=event.target.closest("[data-tsru-finality-skill]");
+        if(finalityButton){await finality.request(finalityButton.dataset.tsruFinalitySkill);return;}
         const button = event.target.closest("[data-tsru-party-ultimate]");
         if (!button) return;
         const actor = game.actors.get(button.dataset.actorId);
@@ -4063,11 +4075,12 @@ class CombatPartyHud {
       const element = getElements().find(entry => entry.id === config.elementId);
       const energyColor = ready ? (element?.readyColor || DEFAULT_CONFIG.readyColor) : (element?.chargeColor || DEFAULT_CONFIG.chargeColor);
       const portrait = config.combatHudPortrait || actor.img || "icons/svg/mystery-man.svg";
-      return `<article class="tsru-combat-party-member ${owned ? "is-owned" : ""} ${hpTemp > 0 ? "has-shield" : ""}" data-actor-id="${actor.id}" style="${combatHudDesignStyle()};--hud-x:${clamp(config.combatHudPortraitX, 0, 100)}%;--hud-y:${clamp(config.combatHudPortraitY, 0, 100)}%;--hud-scale:${clamp(config.combatHudPortraitScale, 50, 300) / 100};--hud-flip:${config.combatHudPortraitFlip ? -1 : 1};--tsru-ultimate-x:${config.ultimateButtonAdjustEnabled ? clamp(config.ultimateButtonX,0,100) : 50}%;--tsru-ultimate-y:${config.ultimateButtonAdjustEnabled ? clamp(config.ultimateButtonY,0,100) : 50}%;--tsru-ultimate-scale:${(config.ultimateButtonAdjustEnabled ? clamp(config.ultimateButtonScale,50,400) : 100)/100};--energy:${energyPercent}%;--energy-color:${energyColor};--hp:${hpPercent}%;--shield:${shieldPercent}%">
+      return `<article class="tsru-combat-party-member ${finality.isLeader(actor)?"tsru-finality-leader":""} ${actor.type==="npc"?"tsru-finality-hud-npc":""} ${owned ? "is-owned" : ""} ${hpTemp > 0 ? "has-shield" : ""}" data-actor-id="${actor.id}" style="${combatHudDesignStyle()};--hud-x:${clamp(config.combatHudPortraitX, 0, 100)}%;--hud-y:${clamp(config.combatHudPortraitY, 0, 100)}%;--hud-scale:${clamp(config.combatHudPortraitScale, 50, 300) / 100};--hud-flip:${config.combatHudPortraitFlip ? -1 : 1};--tsru-ultimate-x:${config.ultimateButtonAdjustEnabled ? clamp(config.ultimateButtonX,0,100) : 50}%;--tsru-ultimate-y:${config.ultimateButtonAdjustEnabled ? clamp(config.ultimateButtonY,0,100) : 50}%;--tsru-ultimate-scale:${(config.ultimateButtonAdjustEnabled ? clamp(config.ultimateButtonScale,50,400) : 100)/100};--energy:${energyPercent}%;--energy-color:${energyColor};--hp:${hpPercent}%;--shield:${shieldPercent}%">
         <div class="tsru-combat-party-portrait"><img src="${escapeHTML(portrait)}" alt="${escapeHTML(actor.name)}"></div>
         <strong class="tsru-combat-party-name">${escapeHTML(actor.name)}</strong>
         <div class="tsru-combat-party-hp" title="${hpTemp > 0 ? `${hpTemp} temporary HP shield · ` : ""}${hpValue}/${hpMax} HP"><b class="tsru-combat-party-shield-icon" aria-hidden="true"><i class="fas fa-shield-halved"></i></b><i class="tsru-combat-party-shield"></i><i class="tsru-combat-party-health"></i><span>${hpValue}/${hpMax}</span></div>
         ${combatHudTalentMarkup(actor, config)}
+        ${finality.hudMarkup(actor)}
         <div class="tsru-combat-party-ultimate-wrap ${ready ? "is-ready" : ""}">${config.trialCharacter ? '<b class="tsru-combat-party-trial">Trial</b>' : ""}<button type="button" data-tsru-party-ultimate data-actor-id="${actor.id}" class="${ready ? "is-ready" : "is-unavailable"} ${owned ? "" : "is-locked"} ${charge.alternate ? "is-alternate" : ""}" ${charge.alternate && (!owned || !ready) ? "disabled" : ""} aria-disabled="${!owned || !ready}" title="${owned ? (ready ? "Activate Ultimate" : "Ultimate is not ready; drag it to the hotbar to create its macro") : "Only this character's owner can activate their Ultimate"}">${charge.alternate ? renderAlternateOrb(getAlternateOrb(actor, alternateUltimateForm(config)), getAlternateOrbStates(actor, alternateUltimateForm(config))) : `<span class="tsru-hud-orb-fill"></span><img src="${escapeHTML(config.ultimateButtonImage || config.orbImage || actor.img || "icons/svg/mystery-man.svg")}" alt="">`}${config.showHudPercent ? `<strong>${charge.alternate ? `${charge.current}/${charge.total}` : `${Math.round(energyPercent)}%`}</strong>` : ""}</button></div>
       </article>`;
     }).join("")}</div>`))return this;
@@ -4406,7 +4419,7 @@ async function requestUltimate(actor) {
   return true;
 }
 
-async function insertUltimateTurn(actor, resume = {}, combat = game.combat) {
+async function insertUltimateTurn(actor, resume = {}, combat = game.combat, {kind="ultimate",sourceCombatant=null}={}) {
   if (!combat?.started) return null;
   const current = combat.combatant;
   const currentInit = Number(current?.initiative ?? 0);
@@ -4414,15 +4427,15 @@ async function insertUltimateTurn(actor, resume = {}, combat = game.combat) {
   const next = combat.turns[turn + 1];
   let initiative = next ? (currentInit + Number(next.initiative ?? currentInit - 1)) / 2 : currentInit - 0.001;
   if (!Number.isFinite(initiative)) initiative = currentInit - 0.001;
-  const token = actor.getActiveTokens(true, true)?.[0];
+  const token = sourceCombatant?.token ?? actor.getActiveTokens(true, true)?.[0];
   const [temporary] = await combat.createEmbeddedDocuments("Combatant", [{
-    name: `ULTIMATE — ${actor.name}`,
+    name: `${kind==="finality"?"FINALITY":"ULTIMATE"} — ${actor.name}`,
     actorId: actor.id,
     tokenId: token?.id ?? null,
     sceneId: token?.parent?.id ?? canvas.scene?.id ?? null,
     initiative,
-    img: getVisualConfig(actor).ultimateButtonImage || getVisualConfig(actor).orbImage || actor.img,
-    flags: {[MODULE_ID]: {temporaryUltimate: true, resumeCombatantId: resume.combatantId ?? current?.id ?? null, resumeRound: resume.round ?? combat.round}}
+    img: kind==="finality"?(finality.configFor(actor).icon||actor.img):(getVisualConfig(actor).ultimateButtonImage || getVisualConfig(actor).orbImage || actor.img),
+    flags: {[MODULE_ID]: {[kind==="finality"?"temporaryFinality":"temporaryUltimate"]: true, resumeCombatantId: resume.combatantId ?? current?.id ?? null, resumeRound: resume.round ?? combat.round}}
   }]);
   if (!temporary) return null;
   // v14 debounces turn sorting after embedded Combatant creation.
@@ -4460,9 +4473,9 @@ async function postAbilityText(actor, kind, text, {combatantId = ""} = {}) {
   const content = description
     ? await sheetTextEditor().enrichHTML(description, {async: true, secrets: game.user.isGM, relativeTo: actor})
     : "<em>No ability text has been configured.</em>";
-  const labels = {skill: "Skill", ultimate: "Ultimate", elation: "Elation Action", talent: "Talent"};
-  const icons = {skill: "fa-hand-sparkles", ultimate: "fa-burst", elation: "fa-masks-theater", talent: "fa-star"};
-  const completion = kind === "elation" && combatantId
+  const labels = {skill: "Skill", ultimate: "Ultimate", elation: "Elation Action", talent: "Talent",finality:"Finality Action"};
+  const icons = {skill: "fa-hand-sparkles", ultimate: "fa-burst", elation: "fa-masks-theater", talent: "fa-star",finality:"fa-hourglass-half"};
+  const completion = kind === "finality" && combatantId ? `<footer><button type="button" data-tsru-complete-finality="${escapeHTML(combatantId)}"><i class="fas fa-check"></i> Complete Finality Action</button></footer>` : kind === "elation" && combatantId
     ? `<footer><button type="button" data-tsru-complete-elation="${escapeHTML(combatantId)}"><i class="fas fa-check"></i> Complete Elation Action</button></footer>`
     : kind === "ultimate" && combatantId
       ? ultimateCompletionButton(actor)
@@ -4923,7 +4936,7 @@ async function processUltimateQueue(combatId) {
   const combat = game.combats.get(combatId);
   if (!isAuthority() || !queue || !combat?.started || queue.activeActorId) return;
   if (queue.startTimer) { window.clearTimeout(queue.startTimer); queue.startTimer = null; }
-  if (state.suppressCombatHook || !combat.combatant) { scheduleUltimateQueue(combat); return; }
+  if (state.suppressCombatHook || !combat.combatant || ["animating","turn"].includes(finality.stateFor(combat).phase)) { scheduleUltimateQueue(combat); return; }
   if (queue.waitTurnId) {
     if (combat.combatant.id === queue.waitTurnId && combat.round === (queue.waitRound ?? queue.resumeRound)) { scheduleUltimateQueue(combat); return; }
     queue.resumeCombatantId = combat.combatant.id;
@@ -4946,7 +4959,7 @@ async function processUltimateQueue(combatId) {
 async function executeUltimate(actorId, requestingUserId, expectedEnhanced=undefined, summonPlan=null) {
   if(game.actors.get(actorId)?.getFlag?.(MODULE_ID,"pathChanging")?.pending)return false;
   state.actionErrors.delete(`Ultimate:${actorId}`);
-  if (!isAuthority() || state.ultimateLocks.has(actorId)) return false;
+  if (!isAuthority() || state.ultimateLocks.has(actorId) || ["animating","turn"].includes(finality.stateFor(game.combat).phase)) return false;
   const actor = game.actors.get(actorId);
   const requester = game.users.get(requestingUserId);
   if (!actor || !requester || (!requester.isGM && !actor.testUserPermission(requester, "OWNER"))) return false;
@@ -5011,6 +5024,7 @@ async function executeUltimate(actorId, requestingUserId, expectedEnhanced=undef
 
 async function onSocket(payload) {
   if (!payload?.type) return;
+  if(await finality.socket(payload))return;
   if(payload.type==="switchBossPhase"){
     if(isAuthority()&&game.users.get(payload.sourceUserId)?.isGM){const combatant=game.combats.get(payload.combatId)?.combatants.get(payload.combatantId);if(combatant)await switchBossPhase(combatant,payload.phase);}
     return;
@@ -5394,8 +5408,11 @@ async function applyChatRollAsDamage(message, target, requestingUser, applicatio
     critical,
     forceElementColor:Boolean(isBreakDamageRoll||config.breakCharacter),
     attackerId:attacker.id,
+    contraTime:finality.isContraTime(attacker),
     expires:Date.now()+15000
   };
+  const finalityIds=finality.markDamageTargets(attacker,[target],damageResultColor(attacker,{hpDamage:true}));
+  if(finality.isContraTime(attacker)&&finalityIds.length&&game.combat)game.socket.emit(SOCKET,{type:"finalityDamageMark",combatId:game.combat.id,leader:attacker.uuid,ids:finalityIds,color:damageResultColor(attacker,{hpDamage:true}),sourceUserId:game.user.id});
   await applyDirectChatDamage(targetActor, hpDamage);
   if (hpDamage > 0) await awardDamageEnergy(attacker, `manual:${message.id}`);
   const attackElement = multitype.attackContext(attacker, message);
@@ -5648,18 +5665,23 @@ function installDamageScrollingTextOverride() {
       const recent = state.lastDamageDisplay?.expires > Date.now() ? state.lastDamageDisplay : null;
       const style = damageDisplayStyle(recent?.type || "damage");
       const topColor = (recent?.forceElementColor || style.inheritElement) ? (recent?.color || "#ffffff") : style.topColor;
-      const statusLabel = recent?.label || (recent?.critical ? "CRIT Hit" : "");
+      const mark=!/^\s*\+/.test(String(content))?finality.readDamageMark(origin,canvas?.tokens?.placeables):null;
+      const contra=Boolean(mark);
+      const presentation=finality.damagePresentation(contra,mark?.color||recent?.color,recent?.label || (recent?.critical ? "CRIT Hit" : ""));
+      const statusLabel=presentation.label;
       const shown = statusLabel ? `${statusLabel}\n${content}` : content;
       return Promise.resolve(loadSplashFont(style.fontFile)).catch(() => "Arial, sans-serif").then(fontFamily => original.call(this, origin, shown, {
         ...options,
         fontFamily,
         fontSize: style.fontSize,
         fontWeight: style.bold ? "900" : "400",
-        fill: style.gradient ? [safePopupColor(topColor), safePopupColor(style.bottomColor)] : "#ffffff",
+        fill: contra ? presentation.fill : style.gradient ? [safePopupColor(topColor), safePopupColor(style.bottomColor)] : "#ffffff",
         fillGradientType: 0,
         fillGradientStops: [0, 1],
-        stroke: "#202028",
-        strokeThickness: 2,
+        stroke: contra?presentation.textStyle.stroke:"#202028",
+        strokeThickness: contra?presentation.textStyle.strokeThickness:2,
+        ...(contra?{textStyle:{...options.textStyle,fontFamily,fontSize:style.fontSize,
+          fontWeight:style.bold?"900":"400",...presentation.textStyle}}:{}),
         duration: 1200,
         distance: 42
       }));
@@ -5669,10 +5691,10 @@ function installDamageScrollingTextOverride() {
   }
 }
 
-async function broadcastDamageResult(target, damage, {plainDamage=false, critical=false, superBreak=false, forceElementColor=false, color="", fontFile=""}={}) {
+async function broadcastDamageResult(target, damage, {plainDamage=false, critical=false, superBreak=false, forceElementColor=false, color="", fontFile="",contraTime=false}={}) {
   const {actor}=toughnessTargetParts(target);
   const token=breakDisplayTarget(target);
-  const display={type:plainDamage?"damageResult":"breakResult",actorId:actor?.id??"",tokenId:token?.id??"",sceneId:canvas?.scene?.id??"",damage,plainDamage,critical,superBreak,forceElementColor,color,fontFile};
+  const display={type:plainDamage?"damageResult":"breakResult",actorId:actor?.id??"",tokenId:token?.id??"",sceneId:canvas?.scene?.id??"",damage,plainDamage,critical,superBreak,forceElementColor,color,fontFile,contraTime};
   await showBreakResult(display);
   game.socket.emit(SOCKET,display);
 }
@@ -5703,15 +5725,16 @@ function damageRollWasCritical(source) {
 async function broadcastDamageOnce(attacker, target, amount, eventId, {critical = false} = {}) {
   const value = Math.max(0, Math.floor(Number(amount) || 0));
   const targetActor = target?.actor ?? target?.document?.actor ?? target;
-  if (!attacker || attacker.type !== "character" || !targetActor || value <= 0) return false;
+  if (!attacker || (!finality.isContraTime(attacker)&&attacker.type !== "character") || !targetActor || value <= 0) return false;
   const key = `damage-popup:${eventId || "unknown"}:${targetActor.uuid || targetActor.id}:${value}`;
   if (state.processedMessages.has(key)) return false;
   state.processedMessages.add(key);
   window.setTimeout(() => state.processedMessages.delete(key), 120000);
   const forceElementColor = Boolean(getConfig(attacker).breakCharacter && value === 1);
-  state.lastDamageDisplay = {color:damageResultColor(attacker, {hpDamage:true}), critical:Boolean(critical), forceElementColor, expires:Date.now() + 15000};
+  state.lastDamageDisplay = {color:damageResultColor(attacker, {hpDamage:true}), critical:Boolean(critical), contraTime:finality.isContraTime(attacker), forceElementColor, expires:Date.now() + 15000};
   await broadcastDamageResult(target, value, {
     plainDamage: true,
+    contraTime:finality.isContraTime(attacker),
     critical,
     forceElementColor,
     color: damageResultColor(attacker, {hpDamage:true}),
@@ -5726,7 +5749,9 @@ async function showBreakResult(payload) {
   if(payload.announcementOnly&&token)await renderBrokenTokenOverlay(token);
   const damage = String(Math.max(0, Math.floor(Number(payload.damage) || 0)));
   const type = payload.plainDamage ? "damage" : payload.superBreak ? "superBreak" : "break";
-  const label = payload.announcementOnly ? "BREAK" : payload.plainDamage ? (payload.critical ? "CRIT Hit" : "") : payload.superBreak ? "SUPER BREAK" : "BREAK";
+  const contra=Boolean(payload.contraTime&&!payload.announcementOnly);
+  const presentation=finality.damagePresentation(contra,payload.color,payload.announcementOnly ? "BREAK" : payload.plainDamage ? (payload.critical ? "CRIT Hit" : "") : payload.superBreak ? "SUPER BREAK" : "BREAK");
+  const label=presentation.label;
   const style = damageDisplayStyle(type);
   let fontFamily = "Arial, sans-serif";
   try { fontFamily = await loadSplashFont(style.fontFile || payload.fontFile); }
@@ -5748,11 +5773,12 @@ async function showBreakResult(payload) {
     fontFamily,
     fontSize,
     fontWeight:style.bold?"900":"400",
-    fill:style.gradient?[topColor,bottomColor]:"#ffffff",
+    fill:contra?presentation.fill:style.gradient?[topColor,bottomColor]:"#ffffff",
     fillGradientType:0,
     fillGradientStops:[0,1],
-    stroke:"#18181e",
-    strokeThickness:2
+    stroke:contra?presentation.textStyle.stroke:"#18181e",
+    strokeThickness:contra?presentation.textStyle.strokeThickness:2,
+    ...(contra?{textStyle:{fontFamily,fontSize,fontWeight:style.bold?"900":"400",...presentation.textStyle}}:{})
   });
 }
 
@@ -5867,6 +5893,7 @@ async function processAppliedDamage(target, amount, options = {}) {
   if (!attacker || attacker.documentName !== "Actor") return;
 
   const targetActor = target?.actor ?? target?.document?.actor ?? target;
+  finality.markDamageTargets(attacker,[target],damageResultColor(attacker,{hpDamage:true}));
   const damageEventId = origin?.id ?? options.midi?.workflowId ?? options.workflow?.uuid ?? options.workflow?.id
     ?? `unidentified:${attacker.uuid}:${Math.floor(Date.now()/250)}`;
 
@@ -5969,7 +5996,7 @@ async function applyToughnessDamage(attacker, targets, amount, eventKey = "", so
   if (!elementId && !freeForAll) return 0;
   const manual = String(eventKey).startsWith("manual-chat-damage:");
   const eventId = manual ? eventKey : attackElement.eventId || eventKey;
-  let applied = false;
+  let applied = false, finalityReduction=0, finalityWeakness=false;
   for (const target of [...targets].filter(Boolean)) {
     const actor = target?.actor ?? target?.document?.actor ?? target;
     if (!actor || !["npc","character"].includes(actor.type)) continue;
@@ -5997,6 +6024,7 @@ async function applyToughnessDamage(attacker, targets, amount, eventKey = "", so
           [`flags.${MODULE_ID}.toughness.discoveredWeaknesses`]: discoveredWeaknesses
         });
         applied = true;
+        finalityReduction+=Math.max(0,toughness.current-next);finalityWeakness ||= matchesWeakness;
         if (next === 0 && toughness.current > 0) {
           void handleLightConeEvent("toughnessBreak", {sourceActor:attacker,targetActor:actor,elementId}, eventId+":"+actor.uuid);
           ui.notifications.info(`${actor.name}'s Toughness was broken!`);
@@ -6015,6 +6043,7 @@ async function applyToughnessDamage(attacker, targets, amount, eventKey = "", so
       throw error;
     }
   }
+  if(applied)await finality.grantGain(attacker,game.combat,eventId,{matchesWeakness:finalityWeakness,reduction:finalityReduction});
   return applied ? amount : 0;
 }
 
@@ -6029,6 +6058,7 @@ async function processDnd5eDamageRolls(rolls, data = {}) {
     critical: damageRollWasCritical({rolls:rollList}),
     forceElementColor: Boolean(getConfig(attacker).breakCharacter),
     attackerId: attacker.id,
+    contraTime:finality.isContraTime(attacker),
     expires: Date.now() + 15000
   };
   const amount = getConfig(attacker).breakCharacter ? fullDamageTotal(rollList) : rawDiceTotal(rollList);
@@ -6036,6 +6066,7 @@ async function processDnd5eDamageRolls(rolls, data = {}) {
   if (attackElement.workflowId && game.modules.get("midi-qol")?.active) return;
   const targets = [...(game.user?.targets ?? [])];
   if (!targets.length) return;
+  finality.markDamageTargets(attacker,targets,damageResultColor(attacker,{hpDamage:true}));
   const rollKey = (Array.isArray(rolls) ? rolls : [rolls]).map(roll => roll?.id ?? roll?._id ?? roll?.formula ?? "roll").join(":");
   const eventKey = attackElement.eventId || `dnd5e-damage:${attacker.uuid}:${rollKey}`;
   if (isAuthority()) return applyToughnessDamage(attacker, targets, amount, eventKey, {attackElement});
@@ -6058,12 +6089,13 @@ async function processCoreAttackMessage(message) {
   const midiWorkflow = midiActive ? (multitype.midiWorkflow?.(message)??(midiWorkflowId?globalThis.MidiQOL?.Workflow?.getWorkflow?.(midiWorkflowId):null)) : null;
   const attacker = midiWorkflow?.actor ?? multitype.actorFromMessage(message);
   const attackElement = attacker ? multitype.attackContext(attacker, midiWorkflow ?? message) : null;
-  if (attacker?.type === "character" && (damageMessage || macroDamageMessage)) {
+  if (attacker && (damageMessage || macroDamageMessage)) {
     state.lastDamageDisplay = {
       color: damageResultColor(attacker, {hpDamage:true}),
       critical: damageRollWasCritical(message) || damageRollWasCritical(midiWorkflow),
       forceElementColor: Boolean(getConfig(attacker).breakCharacter),
       attackerId: attacker.id,
+      contraTime:finality.isContraTime(attacker),
       expires: Date.now() + 15000
     };
   }
@@ -6081,6 +6113,7 @@ async function processCoreAttackMessage(message) {
   if (attackMessage && attacker) state.lastTargetsByActor.set(attacker.uuid, [...targetIds]);
   if (!targetIds.size && attacker) targetIds = new Set(state.lastTargetsByActor.get(attacker.uuid) ?? []);
   if (!toughnessTargets.length) toughnessTargets = [...targetIds].map(id => game.actors.get(id)).filter(Boolean);
+  if(attacker&&(damageMessage||macroDamageMessage))finality.markDamageTargets(attacker,toughnessTargets,damageResultColor(attacker,{hpDamage:true}));
   // Midi owns hit confirmation. Its chat cards must not reduce Toughness for misses.
   if (midiActive && (midiWorkflowId||midiWorkflow)) return;
   if (!isAuthority()) {
@@ -6124,15 +6157,17 @@ async function processMidiWorkflow(workflow) {
   state.processedMessages.add(resolvedKey);
   window.setTimeout(()=>state.processedMessages.delete(resolvedKey),120000);
   const diceDamage = getConfig(attacker).breakCharacter ? fullDamageTotal(damageRolls) : rawDiceTotal(damageRolls);
-  if (attacker?.type === "character" && diceDamage > 0) {
+  if (attacker && diceDamage > 0) {
     state.lastDamageDisplay = {
       color: damageResultColor(attacker, {hpDamage:true}),
       critical: damageRollWasCritical(workflow),
       forceElementColor: Boolean(getConfig(attacker).breakCharacter),
       attackerId: attacker.id,
+      contraTime:finality.isContraTime(attacker),
       expires: Date.now() + 15000
     };
   }
+  if(attacker&&diceDamage>0)finality.markDamageTargets(attacker,toughnessTargets,damageResultColor(attacker,{hpDamage:true}));
   if (!isAuthority()) {
     if (attacker && diceDamage > 0 && toughnessTargets.size !== 0) {
       const targetUuids = [...toughnessTargets].map(target => target?.document?.uuid ?? target?.uuid ?? target?.actor?.uuid).filter(Boolean);
@@ -6630,6 +6665,7 @@ async function insertActionAdvanceTurn(combatantId) {
   if (!isAuthority()) return ui.notifications.warn("Only the active GM can insert an Action Advance turn.");
   const combat = game.combat;
   if (!combat?.started) return ui.notifications.warn("Start combat before inserting an Action Advance turn.");
+  if(["animating","turn"].includes(finality.stateFor(combat).phase))return ui.notifications.warn("Complete the Finality Action first.");
   if (state.actionAdvances.has(combat.id)) return ui.notifications.warn("Finish the current Action Advance turn first.");
   const source = combat.combatants.get(combatantId);
   if (!source || isElationActionCombatant(source)) return ui.notifications.warn("Choose a character, enemy, or Aha Instant in initiative.");
@@ -8261,6 +8297,7 @@ function injectToughnessHeaderButton(app, html) {
   multitypeButton.dataset.multitypeOpen = actor.uuid;
   if (actor.type === "npc" && !group.querySelector("[data-npc-allegiance]")) group.append(actorControls.allegianceSwitch(actor,{compact:true}));
   actorControls.bindAllegianceControls(actor,group);
+  actorControls.actorHeaderButton(group,{key:"finality",label:"Configure Finality Leader",icon:"fas fa-hourglass-half",order:45,className:"tsru-open-finality",onClick:()=>finality.openConfig(actor)});
   actorControls.actorHeaderButton(group, {key:"boss", label:"Configure Boss Encounter", icon:"fas fa-skull", order:50, className:"tsru-open-boss-config", onClick:()=>openUltimateConfig(actor,app)});
   if(actor.type==="npc")actorControls.actorHeaderButton(group, {key:"initiative", label:"Format Initiative Portrait — shared by this NPC’s copies", icon:"fas fa-crop", order:35, onClick:()=>openInitiativePortraitEditor(actor)});
   actorControls.orderActorControls(group);
@@ -8454,6 +8491,14 @@ function registerApi() {
 
 Hooks.once("init", () => {
   registerSettings();
+  finality.initRuntime({authority:isAuthority,
+    send:payload=>game.socket.emit(SOCKET,payload),
+    busy:combat=>state.suppressCombatHook||state.ultimateQueues.has(combat.id)||state.actionAdvances.has(combat.id)||state.talentTurnQueueLocks.has(combat.id)||isAhaCombatant(combat.combatant)||isElationActionCombatant(combat.combatant)||isTalentTurnCombatant(combat.combatant)||combat.combatant?.getFlag(MODULE_ID,"temporaryUltimate"),
+    insert:(actor,combat,resume,sourceCombatant)=>insertUltimateTurn(actor,resume,combat,{kind:"finality",sourceCombatant}),
+    remove:temporary=>removeUltimateTurn(temporary,{resume:true}),
+    post:(actor,text,combatantId)=>postAbilityText(actor,"finality",text,{combatantId}),
+    afterComplete:combat=>{window.setTimeout(()=>processTalentTurnQueue(combat).catch(error=>console.error(error)),0);}
+  });
   partySetup.registerPartySetupSettings();
   pathChanging.registerPathChangeSettings();
   outfits.registerOutfitItemType();
@@ -8467,6 +8512,8 @@ Hooks.once("ready", async () => {
   await ensureStarRailCraftingContent();
   if(isAuthority())for(const actor of game.actors.filter(entry=>entry.type==="character"))await syncAllEidolonFeatures(actor);
   game.socket.on(SOCKET, onSocket);
+  finality.preloadClock();
+  if(isAuthority())await finality.recover(game.combat);
   state.splashArtworkByActor=new Map(game.actors.map(actor=>[actor.id,[getConfig(actor).splashImage,getConfig(actor).enhancedSplashImage].join("\n")]));
   if(isAuthority())broadcastSplashPreload();else requestSplashPreload();
   registerApi();
@@ -8501,6 +8548,8 @@ Hooks.on("dnd5e.prepareSheetContext", prepareLightConeAttunementContext);
 
 Hooks.on("canvasReady", installDamageScrollingTextOverride);
 Hooks.on("canvasTearDown",clearQueuedVisualRefreshes);
+Hooks.on("canvasTearDown",finality.clearDamageMarks);
+Hooks.on("deleteCombat",()=>finality.stopClock());
 
 Hooks.on("preCreateActor", actor => {
   if (actor.type !== "character" || foundry.utils.hasProperty(actor._source, `flags.${MODULE_ID}.eidolons`)) return;
@@ -8683,6 +8732,10 @@ Hooks.on("renderChatMessage", (message, html) => {
     if (isAuthority()) await completeUltimate(actorId);
     else game.socket.emit(SOCKET, {type: "ultimateComplete", actorId, userId: game.user.id});
   });
+  root.find("[data-tsru-complete-finality]").each((_index,element)=>{
+    const leader=finality.leaderCombatant(game.combat);
+    if(!game.user.isGM&&!leader?.actor?.isOwner)element.remove();
+  }).on("click.tsru",async event=>{const button=event.currentTarget;button.disabled=true;try{await finality.requestComplete(button.dataset.tsruCompleteFinality);}catch(error){ui.notifications.error(error.message);button.disabled=false;}});
   root.find("[data-tsru-complete-elation]").on("click.tsru", async event => {
     const button = event.currentTarget;
     const combatantId = button.dataset.tsruCompleteElation;
@@ -8871,6 +8924,7 @@ Hooks.on("updateCombat", async combat => {
   const currentTurn = combatTurnSnapshot(combat);
   state.lastCombatTurns.set(combat.id, currentTurn);
   if (state.suppressCombatHook) return;
+  if(await finality.handleTurn(combat))return;
   if (previousTurn?.id && (previousTurn.id !== currentTurn?.id || previousTurn.round !== combat.round)) {
     await restoreBrokenCombatant(combat.combatants.get(previousTurn.id));
     if (await cleanupDepartedTemporaryTurn(combat, previousTurn)) {
@@ -8957,6 +9011,7 @@ Hooks.on("combatStart", async combat => {
   state.lastCombatTurns.set(combat.id, combatTurnSnapshot(combat));
   if (isAuthority()) {
     await ensureBossEncounters(combat);
+    await finality.startCombat(combat);
     await setSkillPoints(getSkillPointConfig().starting);
     for (const actor of game.actors.filter(entry => talentCombatForActor(entry))) await setTalentPoints(actor, 0);
     await dispatchTalentEvent("combatStart", {combat}, combat.id);
@@ -8976,6 +9031,7 @@ Hooks.on("combatStart", async combat => {
 });
 Hooks.on("deleteCombatant", combatant => {
   queueCombatVisualRefresh();
+  if(!finality.isFinalityTurn(combatant))void finality.removeLeaderIfMissing(combatant.parent);
   const tracked = state.lastCombatTurns.get(combatant.parent?.id);
   if (tracked?.id === combatant.id) state.lastCombatTurns.set(combatant.parent.id, combatTurnSnapshot(combatant.parent));
   state.gmPanel?.render(false);

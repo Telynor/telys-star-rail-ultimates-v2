@@ -1,5 +1,13 @@
 # Tely's Star Rail Ultimates
 
+## Finality Leader (preview.47 playtest)
+
+- The hourglass control in PC and NPC Actor sheet headers opens Finality settings. Enable eligibility, choose clock portrait and skill icon, adjust portrait X/Y/zoom, preview the animation and enter the Finality Action text. Portrait framing follows the decoded clock aperture and disappears behind the hourglass. The visual is 4 seconds; the original effect audio continues to its full decay.
+- In an active encounter, use **Save and make leader** from that control. If only one eligible Actor is present when combat starts, it becomes leader. One leader per combat, separate for every encounter. Set the charging gauge from 0 to 1,000 in the same dialog. The default weakness-based gain is 100 per unique matching attack that reduces Toughness, configurable or manual; allied and enemy factions charge only their own leader.
+- The purple-glowing Leader gains a separate circular Finality Skill button. Use the existing Combat HUD Designer to drag or numerically set its size/right/bottom globally. NPCs without a boss bar receive a portrait/HP HUD card; boss leaders use their existing boss HUD. At full charge, the owning player or active GM can activate the skill. The animation is world-synchronized, then a distinct Finality turn appears immediately after the interrupted turn and the configured chat card posts. Complete the Action to resume that turn. A one-cycle (configurable) Chorus status runs until the corresponding initiative boundary returns; no ordinary action or Ultimate charge is consumed.
+- Attributed damage from the designated Leader renders a solid element-colored amount with (Contra-Time) overhead and a soft purple glow. This preview adds the presentation and leader lifecycle, **not** a universal damage multiplier, Contra-Break, or automatic enhanced Skill rules. Existing damage values remain unchanged.
+- Playtest with a GM and player on the same encounter: assign a PC and a synthetic NPC in turn, grant charge, ensure exactly one bubble and one chat card appear, test the clock’s shrinking portrait and audio, complete the temporary turn, and check damage from both leader and non-leader. Existing Ultimates and combat resources should operate normally outside the brief Finality interrupt.
+
 ## Party shadows and optional artwork (preview.38)
 
 Main positions use soft ground-contact shadows instead of reflected image silhouettes. GM-only **Configure slot artwork** provides per-character/per-position shadow visibility, X/Y position, width, height, opacity and blur controls, plus an artwork/shadow drag target. The Outfit Builder can override each main-position shadow or inherit the character's settings.

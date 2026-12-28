@@ -1,3 +1,4 @@
+import * as finality from "../scripts/finality.mjs";
 import * as visualRefresh from "../scripts/visual-refresh.mjs";
 import * as outfits from '../scripts/outfits.mjs';
 import * as skillSpells from '../scripts/ability-spells.mjs';
@@ -37,7 +38,7 @@ function setup(mode='energy',config={}) {
  const ui={notifications:{warn:message=>events.warnings.push(message),error:message=>events.errors.push(message),info:message=>events.infos.push(message)}};
  Object.assign(globalThis,{game,ui,fromUuid:async uuid=>uuid===a.uuid?a:null});
  const textEditor={enrichHTML:async text=>text};
- const context=vm.createContext({visualRefresh,outfits,skillSpells,game,ui,npcRules,actorControls,npcInitiative,structuredClone,energyAfterUpdate,...alternate,
+ const context=vm.createContext({finality,visualRefresh,outfits,skillSpells,game,ui,npcRules,actorControls,npcInitiative,structuredClone,energyAfterUpdate,...alternate,
   console:{...console,error:(...args)=>events.errors.push(args.map(String).join(' '))},FormApplication:class{},
   Hooks:{on(name,fn){const list=hooks.get(name)??[];list.push(fn);hooks.set(name,list)},once(){},callAll(){}},
   foundry:{utils:{deepClone:structuredClone,randomID:()=>`request-${events.socket.length}`,mergeObject:(a,b)=>({...a,...b}),getProperty:get,setProperty:set},applications:{api:{ApplicationV2:class{},HandlebarsApplicationMixin:C=>C},ux:{TextEditor:{implementation:textEditor}}}},

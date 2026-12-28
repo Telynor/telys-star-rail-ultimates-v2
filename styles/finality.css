@@ -1,0 +1,31 @@
+/* A separate purple accent, never tint or replace the character's base artwork. */
+.tsru-finality-leader{--finality-purple:#b36aff}
+.tsru-finality-leader .tsru-combat-party-portrait img,.tsru-finality-leader .tsru-boss-portrait img{filter:drop-shadow(0 0 4px #b36affdf) drop-shadow(0 0 10px #a558eeb3)}
+.tsru-finality-bubble{position:absolute;z-index:7;right:var(--finality-r,65px);bottom:var(--finality-b,34px);width:var(--finality-size,50px);height:var(--finality-size,50px);isolation:isolate}
+.tsru-finality-bubble button{margin:0;padding:4px;width:100%;height:100%;position:relative;border-radius:50%;border:2px solid #b36aff;overflow:hidden;background:#211433;box-shadow:0 0 5px #b36aff88}
+.tsru-finality-bubble button:disabled{opacity:.75;cursor:not-allowed}
+.tsru-finality-bubble.is-ready button{opacity:1;cursor:pointer;box-shadow:0 0 10px #b36aff,0 0 22px #b36aff75;animation:tsru-finality-pulse 1.35s ease-in-out infinite alternate}
+.tsru-finality-bubble button img{display:block;width:100%;height:100%;object-fit:contain;border:0;position:relative;z-index:2}
+.tsru-finality-bubble button span{position:absolute;bottom:0;left:0;right:0;height:var(--finality-charge,0%);background:#9760d28c;box-shadow:0 0 10px #b36aff;pointer-events:none;z-index:1}
+.tsru-finality-bubble button strong{position:absolute;inset:0;display:grid;place-items:center;color:white;text-shadow:0 1px 3px black,0 0 3px black;z-index:3;font-size:10px;pointer-events:none}
+@keyframes tsru-finality-pulse{from{box-shadow:0 0 6px #b36aff}to{box-shadow:0 0 15px #b36aff,0 0 24px #9355ee}}
+.tsru-boss-entry.tsru-finality-leader .tsru-finality-bubble{right:var(--finality-r,65px);bottom:var(--finality-b,34px)}
+.tsru-hsr-turn.tsru-finality-leader .tsru-hsr-turn-card{box-shadow:0 0 9px 2px #b36affb3,0 0 19px #a558ee66!important}
+.tsru-hsr-turn.is-finality .tsru-hsr-turn-card>em{color:#e3c7ff;text-shadow:0 0 7px #b36aff}
+.tsru-ability-chat-finality header{background:linear-gradient(100deg,#38214c,#171320);color:#e2c8ff;border-color:#b36aff}
+.tsru-finality-cinematic{position:fixed;inset:0;z-index:100000;display:grid;place-items:center;pointer-events:none;overflow:hidden;background:transparent}
+.tsru-finality-clock-stage{position:relative;width:min(100vw,177.77778vh);height:min(100vh,56.25vw);overflow:hidden}
+.tsru-finality-clock-stage video,.tsru-finality-clock-art{position:absolute;inset:0;width:100%;height:100%;object-fit:fill;z-index:2;border:0;pointer-events:none}
+.tsru-finality-clock-portrait{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:45%;aspect-ratio:1;border-radius:50%;background:#170e2c;overflow:hidden;z-index:1}
+.tsru-finality-clock-portrait img{width:100%;height:100%;max-width:none;object-fit:cover;display:block;border:0}
+.tsru-finality-clock-preview{position:relative;width:100%;aspect-ratio:16/9;background:radial-gradient(ellipse,#0f1224,#050609);overflow:hidden}
+.tsru-finality-clock-preview .tsru-finality-clock-portrait{width:26.15%;aspect-ratio:1}
+.tsru-finality-cinematic.is-tail video{opacity:0}
+.tsru-finality-config{display:grid;gap:8px}
+.tsru-finality-config textarea{width:100%;resize:vertical}
+.tsru-finality-config .tsru-finality-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px;align-items:end}
+.tsru-finality-config label{display:grid;gap:3px}
+.tsru-finality-config>label:first-child{display:flex;align-items:center;gap:6px}
+.tsru-finality-config fieldset{display:grid;gap:5px}
+.tsru-finality-hud-npc .tsru-combat-party-ultimate-wrap,.tsru-finality-hud-npc .tsru-combat-party-talent{display:none}
+.tsru-finality-leader .tsru-boss-portrait{box-shadow:0 0 10px 3px #b36affbc,0 0 23px #aa64ff80}
