@@ -16,7 +16,7 @@ import * as summoning from './ability-summons.mjs';
 import * as skillSpells from './ability-spells.mjs';
 import {bindAbilitySummonSettings} from './ability-summon-settings.mjs';
 import {organizeCharacterSettings} from './character-settings.mjs';
-import {installLightCones,lightConeSkillCapacity,handle as handleLightConeEvent} from './light-cones.mjs';
+import {installLightCones,lightConeSkillCapacity,handle as handleLightConeEvent,openPanel as openLightConeCombatPanel} from './light-cones.mjs';
 import {showCombatStats} from './combat-stats.mjs';
 import {energyAfterUpdate, usesAlternateUltimate, alternateUltimateForm} from './alternate-ultimate-rules.mjs';
 import {alternateUltimateCharge, syncAlternateOrbSheet, getAlternateOrb, getAlternateOrbStates, renderAlternateOrb, alternateOrbControls, bindAlternateOrbSheet, bindAlternateOrbControls, refreshAlternateOrbControls, openAlternateOrbDesigner, setAlternateOrbCounter, resetAlternateOrbCounters, configureAlternateUltimates} from './alternate-ultimates.mjs';
@@ -6749,33 +6749,147 @@ function showAdjustedCombatStats() {
   showCombatStats({actors,getConfig,isCombatant:actor=>game.combat?.id===combat.id&&[...combat.combatants].some(c=>eligible(c)&&c.actor?.uuid===actor.uuid)});
 }
 
+// Use only actual main-party character documents and natural participants in
+// this combat. UUID identity also distinguishes unlinked token Actors.
+function dmStanceActors() {
+  const actors=new Map();
+  const add=actor=>{if(actor?.type!=="character")return;const config=getConfig(actor);if(config.enhancedStanceEnabled)actors.set(actor.uuid??actor.id,{actor,config});};
+  for(const actor of game.actors)if(actor.type==="character"&&getConfig(actor).mainParty)add(actor);
+  for(const combatant of game.combat?.combatants??[])if(finality.isNaturalCombatant(combatant))add(combatant.actor);
+  return [...actors.values()].sort((a,b)=>a.actor.name.localeCompare(b.actor.name)||String(a.actor.uuid??a.actor.id).localeCompare(String(b.actor.uuid??b.actor.id)));
+}
+
+function dmWeaknessEnemies() {
+  return (canvas?.tokens?.placeables??[]).filter(token=>token.actor?.type==="npc"&&npcRules.npcAllegiance(token.actor,token.document)!=="ally").map(token=>({token,target:token.document,group:token.document.actorId||token.actor.id}));
+}
+function dmWeaknessRows(expanded) {
+  const enemies=dmWeaknessEnemies(),elements=getElements(),counts=new Map();
+  for(const {target,group} of enemies)if(group&&!target.getFlag(MODULE_ID,"miniWeaknessLocked"))counts.set(group,(counts.get(group)??0)+1);
+  return enemies.map(({token,target,group})=>{
+    const permanent=getToughness(token.actor).weaknesses,active=effectiveToughnessWeaknesses(target),mode=toughnessWeaknessMode(target),locked=Boolean(target.getFlag(MODULE_ID,"miniWeaknessLocked"));
+    const choices=elements.map(element=>({...element,permanent:permanent.includes(element.id),active:active.includes(element.id)}));
+    const likeCount=Math.max(0,(counts.get(group)??0)-(locked?0:1));
+    return {uuid:target.uuid,name:token.name||token.actor.name,image:token.actor.img,locked,expanded:expanded.has(target.uuid),likeCount,canApply:!locked&&likeCount>0,modeLabel:mode==="all"?"All active":mode==="none"?"None active":"",activeElements:choices.filter(e=>e.active),hasActive:choices.some(e=>e.active),elements:choices};
+  });
+}
+async function applyDmWeaknessesToLikeEnemies(sourceUuid) {
+  if(!game.user.isGM)return 0;
+  const enemies=dmWeaknessEnemies(),source=enemies.find(({target})=>target.uuid===sourceUuid);
+  if(!source?.group||source.target.getFlag(MODULE_ID,"miniWeaknessLocked")||!canvas.scene)return 0;
+  const active=effectiveToughnessWeaknesses(source.target),mode=toughnessWeaknessMode(source.target);
+  // Match by original world Actor identity, not the editable token name; do
+  // not affect allies, other scenes, locked tokens, or permanent Actor data.
+  const updates=enemies.filter(({target,group})=>group===source.group&&target.uuid!==sourceUuid&&!target.getFlag(MODULE_ID,"miniWeaknessLocked")).map(({target})=>({_id:target.id,[`flags.${MODULE_ID}.miniWeaknessOverride`]:[...active],[`flags.${MODULE_ID}.weaknessMode`]:["all","none"].includes(mode)?mode:""}));
+  if(!updates.length)return 0;
+  await canvas.scene.updateEmbeddedDocuments("Token",updates);
+  refreshToughnessBars();
+  return updates.length;
+}
+
 class DMCombatMenu extends FormApplication {
-  constructor(...args) { super(...args); this.tab = "talents"; this.scrollPositions = {}; }
-  static get defaultOptions() { return foundry.utils.mergeObject(super.defaultOptions, {id:"tsru-dm-combat", title:"HSR DM Combat menu", template:`modules/${MODULE_ID}/templates/dm-combat-menu.hbs`, width:480, height:560, minWidth:350, minHeight:260, resizable:true, closeOnSubmit:false, classes:["tsru-dm-combat-window"]}); }
+  constructor(...args) { super(...args); this.tab = "talents"; this.scrollPositions = {}; this.expandedWeaknesses=new Set(); this.popoutWindow=null; this.popoutVersion=0; this.popoutTimer=null; this.popoutUnload=null; }
+  static get defaultOptions() { return foundry.utils.mergeObject(super.defaultOptions, {id:"tsru-dm-combat", title:"HSR DM Combat menu", template:`modules/${MODULE_ID}/templates/dm-combat-menu.hbs`, width:480, height:560, minWidth:350, minHeight:420, resizable:true, closeOnSubmit:false, classes:["tsru-dm-combat-window"]}); }
   getData() {
     if (!game.user.isGM) return {};
     const tabs=[{id:"ultimates",label:"Alt Ultimates",icon:"fas fa-burst"},{id:"talents",label:"Talents",icon:"fas fa-star"},{id:"weaknesses",label:"Weaknesses",icon:"fas fa-shield-halved"},{id:"elements",label:"Element Change",icon:"fas fa-shuffle"},{id:"stances",label:"Stances",icon:"fas fa-arrows-rotate"},{id:"phases",label:"Phases",icon:"fas fa-layer-group"},{id:"dot",label:"DoT & Cones",icon:"fas fa-hourglass-half"},{id:"finality",label:"Finality",icon:"fas fa-hourglass-half"}].map(tab=>({...tab,active:this.tab===tab.id}));
     const talentGroups=this.tab==="talents"?(combatTalentGroups()):[];
-    const enemies=this.tab==="weaknesses"?((canvas?.tokens?.placeables??[]).filter(token=>token.actor?.type==="npc"&&npcRules.npcAllegiance(token.actor,token.document)!=="ally").map(token=>{const target=token.document,permanent=getToughness(token.actor).weaknesses,active=effectiveToughnessWeaknesses(target),mode=toughnessWeaknessMode(target);return {uuid:target.uuid,name:token.name||token.actor.name,image:token.actor.img,locked:Boolean(target.getFlag(MODULE_ID,"miniWeaknessLocked")),modeLabel:mode==="all"?"All active":mode==="none"?"None active":"",elements:getElements().map(element=>({...element,permanent:permanent.includes(element.id),active:active.includes(element.id)}))};})):[];
-    const stances=this.tab==="stances"?(game.actors.filter(actor=>actor.type==="character"&&getConfig(actor).enhancedStanceEnabled).sort((a,b)=>a.name.localeCompare(b.name)).map(actor=>({id:actor.id,name:actor.name,image:actor.img,active:getConfig(actor).enhancedStanceActive}))):[];
+    const enemies=this.tab==="weaknesses"?dmWeaknessRows(this.expandedWeaknesses):[];
+    const stances=this.tab==="stances"?dmStanceActors().map(({actor,config})=>({id:actor.uuid??actor.id,name:actor.name,image:actor.img,active:config.enhancedStanceActive})):[];
     const bosses=this.tab==="phases"?(new BossPhaseControl().bosses().map(({combatant,encounter,totalPhases,name})=>({id:combatant.id,name,image:combatant.actor?.img||combatant.img,current:encounter.currentPhase,total:totalPhases,phases:Array.from({length:totalPhases},(_,index)=>({number:index+1,active:encounter.currentPhase===index+1}))}))):[];
     const alternateActors=this.tab==="ultimates"?(game.actors.filter(actor=>actor.type==="character"&&usesAlternateUltimate(getConfig(actor))).sort((a,b)=>a.name.localeCompare(b.name)).map(actor=>({name:actor.name,controls:alternateOrbControls(actor)}))):[];
-    return {tabs,finalityTab:this.tab==="finality",finalityControls:this.tab==="finality"?finality.gmControlsMarkup(game.combat):"",elementActors:this.tab==="elements"?multitype.elementChangeRows():[],elementsTab:this.tab==="elements",alternateActors,ultimatesTab:this.tab==="ultimates",talentGroups,enemies,stances,bosses,talentsTab:this.tab==="talents",weaknessesTab:this.tab==="weaknesses",stancesTab:this.tab==="stances",dotTab:this.tab==="dot",phasesTab:this.tab==="phases",punchline:currentPunchline(),skillPoints:currentSkillPoints(),hasCombat:Boolean(game.combat?.started)};
+    return {tabs,poppedOut:Boolean(this.popoutWindow&&!this.popoutWindow.closed),finalityTab:this.tab==="finality",finalityControls:this.tab==="finality"?finality.gmControlsMarkup(game.combat):"",elementActors:this.tab==="elements"?multitype.elementChangeRows():[],elementsTab:this.tab==="elements",alternateActors,ultimatesTab:this.tab==="ultimates",talentGroups,enemies,stances,bosses,talentsTab:this.tab==="talents",weaknessesTab:this.tab==="weaknesses",stancesTab:this.tab==="stances",dotTab:this.tab==="dot",phasesTab:this.tab==="phases",punchline:currentPunchline(),skillPoints:currentSkillPoints(),hasCombat:Boolean(game.combat?.started)};
   }
-  refresh() { if (!this.rendered) return; const scroll=this.element?.find?.("[data-dm-scroll]")?.[0]; if(scroll)this.scrollPositions[this.tab]=scroll.scrollTop; this.render(false); }
+  get popupActive() { return Boolean(this.popoutWindow&&!this.popoutWindow.closed); }
+  refresh() {
+    if(this.popupActive){void this.renderPopout();return;}
+    if(this.popoutWindow){this.dockPopout();return;}
+    if(!this.rendered)return;
+    const scroll=this.element?.find?.("[data-dm-scroll]")?.[0];if(scroll)this.scrollPositions[this.tab]=scroll.scrollTop;
+    this.render(false);
+  }
+  // The child contains no separate Foundry game instance. Its controls are
+  // bound by this same GM application's live state and existing listeners.
+  async openPopout() {
+    if(!game.user.isGM)return;
+    if(this.popupActive){this.popoutWindow.focus();return;}
+    if(this.popoutWindow)this.dockPopout({restore:false});
+    let popup;
+    try{popup=window.open("about:blank","tsru-dm-combat-popout","popup=yes,width=520,height=650,resizable=yes,scrollbars=no");}
+    catch(error){console.warn("Could not open DM Combat pop-out",error);}
+    if(!popup||popup.closed){ui.notifications.warn("Your browser or Foundry desktop app blocked the pop-out. Allow pop-ups and try again.");return;}
+    try{
+      const doc=popup.document;
+      doc.documentElement.className="tsru-dm-popout-document";
+      const base=doc.createElement("base");base.href=document.baseURI;doc.head.replaceChildren(base);doc.title="HSR DM Combat menu";
+      for(const style of document.querySelectorAll('head link[rel="stylesheet"],head style'))doc.head.append(doc.importNode(style,true));
+      const layout=doc.createElement("style");layout.textContent="html.tsru-dm-popout-document,html.tsru-dm-popout-document body{height:100%;width:100%;margin:0;min-width:0;min-height:0;padding:0;overflow:hidden;background:#202b34}body.tsru-dm-popout-host{display:flex;flex-direction:column}";
+      doc.head.append(layout);doc.body.className="tsru-dm-popout-host";doc.body.replaceChildren();
+      const scroll=this.element?.find?.("[data-dm-scroll]")?.[0];if(scroll)this.scrollPositions[this.tab]=scroll.scrollTop;
+      this.popoutWindow=popup;
+      this.popoutUnload=()=>{try{popup.close();}catch{}};
+      window.addEventListener("pagehide",this.popoutUnload,{once:true});
+      popup.addEventListener("pagehide",()=>{if(this.popoutWindow===popup)this.dockPopout({closeWindow:false});},{once:true});
+      this.popoutTimer=window.setInterval(()=>{if(this.popoutWindow===popup&&popup.closed)this.dockPopout({closeWindow:false});},500);
+      const rendered=await this.renderPopout();
+      if(rendered&&this.popoutWindow===popup){this.element?.hide?.();popup.focus();}
+    }catch(error){console.error("Could not initialize DM Combat pop-out",error);if(this.popoutWindow===popup)this.dockPopout();else try{popup.close();}catch{};ui.notifications.warn("Unable to open the combat menu in a separate window. The docked menu is still available.");}
+  }
+  async renderPopout() {
+    const popup=this.popoutWindow,version=++this.popoutVersion;
+    if(!this.popupActive)return false;
+    if(!game.user.isGM){await this.close();return false;}
+    try{
+      const markup=await renderTemplate(this.options?.template??DMCombatMenu.defaultOptions.template,this.getData());
+      if(this.popoutWindow!==popup||popup.closed||version!==this.popoutVersion)return false;
+      const doc=popup.document;doc.body.innerHTML=markup;
+      const form=doc.body.querySelector(".tsru-dm-combat-menu");
+      if(!form)throw new Error("Combat menu template did not render");
+      this.bindCombatControls($(form),{popout:true});
+      this.element?.hide?.();
+      return true;
+    }catch(error){console.error("Could not render DM Combat pop-out",error);if(this.popoutWindow===popup){this.dockPopout();ui.notifications.warn("The pop-out could not refresh. Returning to the docked combat menu.");}return false;}
+  }
+  dockPopout({restore=true,closeWindow=true}={}) {
+    const popup=this.popoutWindow;this.popoutWindow=null;this.popoutVersion++;
+    if(this.popoutTimer!=null)window.clearInterval(this.popoutTimer);this.popoutTimer=null;
+    if(this.popoutUnload)window.removeEventListener("pagehide",this.popoutUnload);this.popoutUnload=null;
+    if(closeWindow&&popup&&!popup.closed)try{popup.close();}catch{}
+    if(restore){this.element?.show?.();if(this.rendered)this.render(false);}
+  }
   activateListeners(html) {
-    super.activateListeners(html); if(!game.user.isGM){this.close();return;}
+    super.activateListeners(html);
+    this.bindCombatControls(html);
+  }
+  bindCombatControls(html,{popout=false}={}) {
+    if(!game.user.isGM){this.close();return;}
+    html.find("[data-dm-popout]").on("click",event=>{event.preventDefault();if(popout)this.dockPopout();else void this.openPopout();});
+    html.find("[data-tsru-context-help]").on("click",event=>{event.preventDefault();openDocumentation("dm-combat");});
+    if(popout){html.on("submit",event=>event.preventDefault());html.find("[data-dm-dot-panel]").on("click",openLightConeCombatPanel);}
     finality.bindGMControls(html[0],()=>this.refresh());
     bindAlternateOrbControls(html[0]);
     multitype.bindElementChanges(html[0]);
-    html.find("[data-dm-scroll]").scrollTop(this.scrollPositions[this.tab]||0).on("scroll",event=>{this.scrollPositions[this.tab]=event.currentTarget.scrollTop;});
-    html.find("[data-dm-tab]").on("click",event=>{this.tab=event.currentTarget.dataset.dmTab;this.render(false);});
+    const renderedTab=this.tab;
+    html.find("[data-dm-scroll]").scrollTop(this.scrollPositions[renderedTab]||0).on("scroll",event=>{this.scrollPositions[renderedTab]=event.currentTarget.scrollTop;});
+    html.find("[data-dm-tab]").on("click",event=>{this.tab=event.currentTarget.dataset.dmTab;if(this.popupActive)void this.renderPopout();else this.render(false);});
     html.find("[data-dm-adjusted-stats]").on("click",showAdjustedCombatStats);
     html.find("[data-dm-show-punchline]").on("click",async()=>{state.punchlineHiddenCombatId=null;await savePunchlineLayout({visible:true});if(!getAhaConfig().elationEnabled&&!punchlineOverrideEnabled())await game.settings.set(MODULE_ID,"punchlineOverride",true);refreshPunchlineHUD();});
     html.find("[data-dm-talent-popup]").on("click",event=>{const actor=game.actors.get(event.currentTarget.dataset.dmTalentPopup);if(actor)showTalentPopup(actor);});
     html.find("[data-dm-talent]").on("click",async event=>{const actor=game.actors.get(event.currentTarget.dataset.dmTalent);if(actor&&talentCombatForActor(actor)){await setTalentPoints(actor,currentTalentPoints(actor)+Number(event.currentTarget.dataset.delta));this.refresh();}});
-    html.find("[data-dm-stance]").on("click",async event=>{const button=event.currentTarget,actor=game.actors.get(button.dataset.dmStance);if(actor&&getConfig(actor).enhancedStanceEnabled){if(state.skillLocks.has(actor.id)||state.ultimateLocks.has(actor.id))return ui.notifications.warn("Finish the current Skill or Ultimate before changing stance.");if(button.disabled)return;button.disabled=true;try{await actor.update({[`flags.${MODULE_ID}.ultimate.enhancedStanceActive`]:!getConfig(actor).enhancedStanceActive});this.refresh();}catch(error){button.disabled=false;ui.notifications.error(`Could not change ${actor.name}'s stance: ${error.message}`);}}});
+    html.find("[data-dm-stance]").on("click",async event=>{const button=event.currentTarget,actor=dmStanceActors().find(({actor})=>(actor.uuid??actor.id)===button.dataset.dmStance)?.actor;if(actor){if(state.skillLocks.has(actor.id)||state.ultimateLocks.has(actor.id))return ui.notifications.warn("Finish the current Skill or Ultimate before changing stance.");if(button.disabled)return;button.disabled=true;try{await actor.update({[`flags.${MODULE_ID}.ultimate.enhancedStanceActive`]:!getConfig(actor).enhancedStanceActive});this.refresh();}catch(error){button.disabled=false;ui.notifications.error(`Could not change ${actor.name}'s stance: ${error.message}`);}}});
     html.find("[data-dm-phase]").on("click",async event=>{const combatant=game.combat?.combatants.get(event.currentTarget.dataset.dmPhase);if(combatant){await switchBossPhase(combatant,Number(event.currentTarget.dataset.phase));this.refresh();}});
+    html.find("[data-dm-collapse-weakness]").on("click",event=>{
+      const button=event.currentTarget,uuid=button.dataset.dmCollapseWeakness,row=button.closest(".tsru-dm-weakness-row");
+      const expanded=!this.expandedWeaknesses.has(uuid);
+      if(expanded)this.expandedWeaknesses.add(uuid);else this.expandedWeaknesses.delete(uuid);
+      button.setAttribute("aria-expanded",String(expanded));
+      row.classList.toggle("is-expanded",expanded);row.querySelector(".tsru-dm-weakness-body").hidden=!expanded;
+      const icon=button.querySelector(".tsru-dm-chevron");icon?.classList.toggle("fa-chevron-down",expanded);icon?.classList.toggle("fa-chevron-right",!expanded);
+    });
+    html.find("[data-dm-apply-like]").on("click",async event=>{
+      const button=event.currentTarget;if(button.disabled)return;button.disabled=true;
+      try{const count=await applyDmWeaknessesToLikeEnemies(button.dataset.dmApplyLike);if(count)ui.notifications.info(`Applied weaknesses to ${count} matching enem${count===1?"y":"ies"}.`);this.refresh();}
+      catch(error){button.disabled=false;ui.notifications.error(`Could not apply matching weaknesses: ${error.message}`);}
+    });
     const tokenFor=async button=>fromUuid(button.dataset.dmElement||button.dataset.dmMode||button.dataset.dmReset||button.dataset.dmWeakLock).catch(()=>null);
     html.find("[data-dm-weak-lock]").on("click",async event=>{const token=await tokenFor(event.currentTarget);if(token){await token.setFlag(MODULE_ID,"miniWeaknessLocked",!token.getFlag(MODULE_ID,"miniWeaknessLocked"));this.refresh();}});
     html.find("[data-dm-element]").on("click",async event=>{const token=await tokenFor(event.currentTarget);if(!token||token.getFlag(MODULE_ID,"miniWeaknessLocked"))return;const id=event.currentTarget.dataset.element,selected=effectiveToughnessWeaknesses(token),next=selected.includes(id)?selected.filter(value=>value!==id):[...selected,id];await token.setFlag(MODULE_ID,"miniWeaknessOverride",next);await setToughnessWeaknessMode(token,"");this.refresh();});
@@ -6786,10 +6900,10 @@ class DMCombatMenu extends FormApplication {
     html.find("[data-dm-end]").on("click",async()=>{if(game.combat?.started)await game.combat.deleteDialog();this.refresh();});
     html.find("[data-dm-advance]").on("click",()=>{const choices=(game.combat?.turns??[]).filter(entry=>!finality.isFinalityTurn(entry)&&!isElationActionCombatant(entry)&&!entry.getFlag(MODULE_ID,"temporaryUltimate")&&!entry.getFlag(MODULE_ID,"actionAdvance"));if(!choices.length)return ui.notifications.warn("No combatants are in initiative.");const options=choices.map(entry=>`<option value="${escapeHTML(entry.id)}">${escapeHTML(entry.name)}</option>`).join("");new Dialog({title:"Action Advance",content:`<form class="tsru-action-advance-picker"><p>Choose an actor in initiative or Aha Instant.</p><select name="combatant">${options}</select></form>`,buttons:{advance:{label:"Advance Action",callback:async dialog=>{const id=dialog.find('[name="combatant"]').val();if(id){await insertActionAdvanceTurn(id);this.refresh();}}},cancel:{label:"Cancel"}},default:"advance"}).render(true);});
   }
-  async close(...args) { if(state.dmCombatMenu===this)state.dmCombatMenu=null;return super.close(...args); }
+  async close(...args) { if(this.popoutWindow)this.dockPopout({restore:false});if(state.dmCombatMenu===this)state.dmCombatMenu=null;return super.close(...args); }
   async _updateObject() {}
 }
-function openDMCombatMenu() { if(!game.user.isGM)return ui.notifications.warn("Only a GM can open the HSR DM Combat menu.");if(!state.dmCombatMenu)state.dmCombatMenu=new DMCombatMenu();state.dmCombatMenu.render(true); }
+function openDMCombatMenu() { if(!game.user.isGM)return ui.notifications.warn("Only a GM can open the HSR DM Combat menu.");if(!state.dmCombatMenu)state.dmCombatMenu=new DMCombatMenu();if(state.dmCombatMenu.popupActive)state.dmCombatMenu.popoutWindow.focus();else state.dmCombatMenu.render(true); }
 
 class StarRailGMPanel extends FormApplication {
   static get defaultOptions() {

@@ -5044,7 +5044,7 @@
       "scope": "dm",
       "selector": "[data-dm-stance]",
       "label": "Switch stance",
-      "description": "Change this character’s live Normal/Enhanced form, selecting the corresponding abilities, artwork and charge system.",
+      "description": "Change an eligible Main Party or initiative character’s live Normal/Enhanced form, selecting the corresponding abilities, artwork and charge system.",
       "topic": "enhanced-form"
     },
     {
@@ -6376,7 +6376,7 @@
       "scope": "dm",
       "selector": "[data-dm-tab=\"stances\"]",
       "label": "Stances",
-      "description": "Switch configured characters between live Normal and Enhanced form.",
+      "description": "Switch Enhanced Stance for Main Party characters or characters currently in initiative.",
       "topic": "dm-combat"
     },
     {
@@ -9366,6 +9366,42 @@
       "label": "Finality status",
       "description": "Shows current Energy, animation, extra turn or forced Chorus. The forced state remains active until the GM ends it.",
       "topic": "dm-combat"
+    },
+    {
+      "id": "dm--data-dm-popout",
+      "kind": "control",
+      "scope": "dm",
+      "selector": "[data-dm-popout]",
+      "label": "Pop out / Dock menu",
+      "description": "Open the same live GM combat controls in a separate resizable window for another monitor. Dock or close it to return to the Foundry menu. Other editors still open in the main window.",
+      "topic": "dm-combat"
+    },
+    {
+      "id": "dm--data-tsru-context-help",
+      "kind": "control",
+      "scope": "dm",
+      "selector": "[data-tsru-context-help]",
+      "label": "? Help",
+      "description": "? Help performs the named action in DM Combat. The guide describes its requirements and workflow.",
+      "topic": "dm-combat"
+    },
+    {
+      "id": "dm--data-dm-collapse-weakness",
+      "kind": "control",
+      "scope": "dm",
+      "selector": "[data-dm-collapse-weakness]",
+      "label": "Expand or collapse enemy",
+      "description": "Show or hide the individual enemy’s weakness chips. The compact row retains its active weaknesses and lock.",
+      "topic": "weaknesses"
+    },
+    {
+      "id": "dm--data-dm-apply-like",
+      "kind": "control",
+      "scope": "dm",
+      "selector": "[data-dm-apply-like]",
+      "label": "Apply to all like enemies",
+      "description": "Copy the selected enemy’s current effective weaknesses and mode to unlocked enemy tokens on this scene with the same source Actor. Never edits permanent Actor weaknesses, allies, or locked tokens.",
+      "topic": "weaknesses"
     }
   ]
 }

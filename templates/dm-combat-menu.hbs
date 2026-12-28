@@ -1,6 +1,10 @@
 <form class="tsru-dm-combat-menu">
+  <header class="tsru-dm-toolbar">
+    <button type="button" data-dm-popout title="{{#if poppedOut}}Return to Foundry{{else}}Open the live menu in a separate window{{/if}}"><i class="fas {{#if poppedOut}}fa-window-restore{{else}}fa-up-right-from-square{{/if}}"></i> {{#if poppedOut}}Dock menu{{else}}Pop out{{/if}}</button>
+    <button type="button" class="tsru-context-help-button" data-tsru-context-help aria-label="Help for DM Combat">? Help</button>
+  </header>
   <nav class="tsru-dm-tabs" aria-label="Combat controls">
-    {{#each tabs}}<button type="button" class="{{#if active}}active{{/if}}" data-dm-tab="{{id}}" aria-selected="{{active}}"><i class="{{icon}}"></i><span>{{label}}</span></button>{{/each}}
+    {{#each tabs}}<button type="button" class="{{#if active}}active{{/if}}" data-dm-tab="{{id}}" aria-selected="{{active}}" title="{{label}}"><i class="{{icon}}"></i><span>{{label}}</span></button>{{/each}}
   </nav>
   <section class="tsru-dm-scroll" data-dm-scroll>
     {{#if finalityTab}}<article class="tsru-dm-card"><h3>Finality testing</h3>{{{finalityControls}}}</article>{{/if}}
@@ -11,11 +15,28 @@
       {{#each talentGroups}}<h3 class="tsru-dm-group-heading">{{label}}</h3>{{#each talents}}<article class="tsru-dm-card"><div class="tsru-dm-identity"><img src="{{image}}" alt=""><strong>{{name}}</strong></div><p title="{{description}}">{{description}}</p><div class="tsru-dm-actions"><button type="button" data-dm-talent-popup="{{id}}">View Talent</button>{{#if hasPoints}}<button type="button" data-dm-talent="{{id}}" data-delta="-1" {{#unless eligible}}disabled title="Requires a token in combat"{{/unless}}>−</button><b>{{points}} / {{maximum}}</b><button type="button" data-dm-talent="{{id}}" data-delta="1" {{#unless eligible}}disabled title="Requires a token in combat"{{/unless}}>+</button>{{/if}}</div></article>{{/each}}{{else}}<p class="tsru-dm-empty">No talents for combatants on this scene.</p>{{/each}}
     {{/if}}
     {{#if weaknessesTab}}
-      {{#each enemies}}<article class="tsru-dm-card"><div class="tsru-dm-identity"><img src="{{image}}" alt=""><strong>{{name}}</strong><button type="button" data-dm-weak-lock="{{uuid}}" title="{{#if locked}}Unlock weakness controls{{else}}Lock weakness controls{{/if}}"><i class="fas {{#if locked}}fa-lock{{else}}fa-lock-open{{/if}}"></i></button></div><div class="tsru-dm-elements">{{#each elements}}<button type="button" data-dm-element="{{../uuid}}" data-element="{{id}}" class="{{#if active}}active{{/if}}" title="{{name}}{{#if permanent}} (base weakness){{/if}}" {{#if ../locked}}disabled{{/if}}><img src="{{icon}}" alt=""><span>{{name}}</span></button>{{/each}}</div><div class="tsru-dm-actions"><button type="button" data-dm-mode="{{uuid}}" data-mode="all" {{#if locked}}disabled{{/if}}>All</button><button type="button" data-dm-mode="{{uuid}}" data-mode="none" {{#if locked}}disabled{{/if}}>None</button><button type="button" data-dm-reset="{{uuid}}" {{#if locked}}disabled{{/if}}>Reset</button><small>{{modeLabel}}</small></div></article>{{else}}<p class="tsru-dm-empty">No enemies on this scene.</p>{{/each}}
+      {{#each enemies}}
+        <article class="tsru-dm-card tsru-dm-weakness-row {{#if expanded}}is-expanded{{/if}}">
+          <div class="tsru-dm-weakness-heading">
+            <button type="button" class="tsru-dm-weakness-toggle" data-dm-collapse-weakness="{{uuid}}" aria-expanded="{{#if expanded}}true{{else}}false{{/if}}" title="Expand or collapse {{name}}"><i class="fas tsru-dm-chevron {{#if expanded}}fa-chevron-down{{else}}fa-chevron-right{{/if}}"></i><img src="{{image}}" alt=""><strong>{{name}}</strong></button>
+            <span class="tsru-dm-weakness-summary" title="{{#if modeLabel}}{{modeLabel}}{{else}}Current active weaknesses{{/if}}">{{#if modeLabel}}<small>{{modeLabel}}</small>{{else}}{{#each activeElements}}<img src="{{icon}}" alt="{{name}}" title="{{name}}">{{else}}<small>No weaknesses</small>{{/each}}{{/if}}</span>
+            <button type="button" class="tsru-dm-weak-lock" data-dm-weak-lock="{{uuid}}" aria-label="{{#if locked}}Unlock weakness controls{{else}}Lock weakness controls{{/if}}" title="{{#if locked}}Unlock weakness controls{{else}}Lock weakness controls{{/if}}"><i class="fas {{#if locked}}fa-lock{{else}}fa-lock-open{{/if}}"></i></button>
+          </div>
+          <div class="tsru-dm-weakness-body" {{#unless expanded}}hidden{{/unless}}>
+            <div class="tsru-dm-elements">
+              {{#each elements}}<button type="button" data-dm-element="{{../uuid}}" data-element="{{id}}" class="{{#if active}}active{{/if}}" aria-pressed="{{#if active}}true{{else}}false{{/if}}" title="{{name}}{{#if permanent}} (base weakness){{/if}}" {{#if ../locked}}disabled{{/if}}><img src="{{icon}}" alt=""><span>{{name}}</span></button>{{/each}}
+            </div>
+            <div class="tsru-dm-actions tsru-dm-weakness-actions">
+              <button type="button" data-dm-mode="{{uuid}}" data-mode="all" {{#if locked}}disabled{{/if}}>All</button><button type="button" data-dm-mode="{{uuid}}" data-mode="none" {{#if locked}}disabled{{/if}}>None</button><button type="button" data-dm-reset="{{uuid}}" {{#if locked}}disabled{{/if}}>Reset</button>
+              <button type="button" class="tsru-dm-apply-like" data-dm-apply-like="{{uuid}}" title="Copy these active weaknesses to unlocked enemies on this scene with the same Actor source" {{#unless canApply}}disabled{{/unless}}>Apply to all like enemies ({{likeCount}})</button>
+            </div>
+          </div>
+        </article>
+      {{else}}<p class="tsru-dm-empty">No enemies on this scene.</p>{{/each}}
     {{/if}}
     {{#if elementsTab}}<p>Switch an Actor’s current HSR Element. Set Multitype? to Type Changer first; all PC, NPC and summon Actors are supported.</p>{{#each elementActors}}<article class="tsru-dm-card"><div class="tsru-dm-identity"><img src="{{image}}" alt=""><strong>{{name}}</strong><small>{{sourceLabel}}</small></div><label>Current Element<select data-element-change="{{uuid}}">{{#each elements}}<option value="{{id}}" {{#if selected}}selected{{/if}}>{{name}}</option>{{/each}}</select></label></article>{{else}}<p class="tsru-dm-empty">No Type Changers configured. Open an Actor’s HSR Elements settings, enable Multitype?, then select Type Changer.</p>{{/each}}{{/if}}
     {{#if stancesTab}}
-      {{#each stances}}<article class="tsru-dm-card"><div class="tsru-dm-identity"><img src="{{image}}" alt=""><strong>{{name}}</strong><span class="tsru-dm-status">{{#if active}}Enhanced{{else}}Normal{{/if}}</span></div><div class="tsru-dm-actions"><button type="button" data-dm-stance="{{id}}">Switch to {{#if active}}Normal{{else}}Enhanced{{/if}}</button></div></article>{{else}}<p class="tsru-dm-empty">Enable Enhanced Stance on a character sheet to show it here.</p>{{/each}}
+      {{#each stances}}<article class="tsru-dm-card"><div class="tsru-dm-identity"><img src="{{image}}" alt=""><strong>{{name}}</strong><span class="tsru-dm-status">{{#if active}}Enhanced{{else}}Normal{{/if}}</span></div><div class="tsru-dm-actions"><button type="button" data-dm-stance="{{id}}">Switch to {{#if active}}Normal{{else}}Enhanced{{/if}}</button></div></article>{{else}}<p class="tsru-dm-empty">No eligible characters. Enable Enhanced Stance for a Main Party character or a character in initiative.</p>{{/each}}
     {{/if}}
     {{#if dotTab}}
       <article class="tsru-dm-card"><h3>Damage over time & Light Cones</h3><p>Assign recurring damage, manage timed conditions, and classify abilities for Light Cone automation.</p><button type="button" data-dm-dot-panel {{#unless hasCombat}}disabled{{/unless}}>Open DoT & Light Cone editor</button><p class="tsru-panel-hint">DoT rolls at the affected creature’s turn start and expires after its final tick.</p></article>

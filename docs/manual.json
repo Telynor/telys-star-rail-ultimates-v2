@@ -1013,7 +1013,7 @@
       "id": "dm-combat",
       "group": "Combat and GM tools",
       "title": "DM Combat: every tab and footer control",
-      "summary": "Use encounter-focused tabs and always-available resource and turn controls.",
+      "summary": "Use encounter-focused tabs and always-available resource and turn controls. Pop out the live menu to another monitor or dock it again.",
       "keywords": [
         "dm combat",
         "gm combat",
@@ -1043,11 +1043,11 @@
               ],
               [
                 "Weaknesses",
-                "Lock/unlock temporary controls; toggle Elements or choose All, None or Reset."
+                "Expand a compact enemy row to toggle Elements, lock/unlock or choose All, None or Reset. Apply to all like enemies copies current weaknesses to unlocked enemy tokens with the same source Actor on this scene."
               ],
               [
                 "Stances",
-                "Switch configured characters between Normal and Enhanced."
+                "Switch Enhanced Stance for Main Party characters or characters currently in initiative."
               ],
               [
                 "DoT",
