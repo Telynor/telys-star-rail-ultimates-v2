@@ -1,7 +1,15 @@
 {
-  "name":"telys-glass-shatter-transition",
-  "version":"0.1.1",
-  "private":true,
-  "scripts":{"test":"node --test tests/compositor.test.mjs","test:browser":"node tests/browser-test.cjs","render:hd":"node tools/render-hd.cjs"},
-  "devDependencies":{"pixi.js":"7.4.3","playwright":"^1.51.0","@napi-rs/canvas":"^0.1.80"}
+  "name": "telys-glass-shatter-transition",
+  "version": "0.1.2",
+  "private": true,
+  "scripts": {
+    "test": "node --test tests/compositor.test.mjs",
+    "test:browser": "node tests/browser-test.cjs",
+    "render:hd": "node tools/render-contiguous.cjs"
+  },
+  "devDependencies": {
+    "pixi.js": "7.4.3",
+    "playwright": "^1.51.0",
+    "@napi-rs/canvas": "^0.1.80"
+  }
 }

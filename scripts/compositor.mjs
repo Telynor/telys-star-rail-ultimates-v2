@@ -1,4 +1,5 @@
 import {GEOMETRY, PARTICLES} from "./geometry.mjs";
+import {NETWORK,visibleIntervals,edgePoint} from "./fracture.mjs";
 export const REFERENCE_WIDTH=960, REFERENCE_HEIGHT=540;
 export const EFFECT_SECONDS=4.5, SHATTER_SECONDS=GEOMETRY.breakTime;
 export const clamp=(n,a=0,b=1)=>Math.max(a,Math.min(b,n));
@@ -55,15 +56,14 @@ function dust(ctx,t) {
   }
 }
 function fallbackEdge(ctx,t) {
-  for(let i=0;i<GEOMETRY.paths.length;i++){
-    const start=i<3?.22:1.13+((i*17)%10)*.016,duration=i<3?.55:.22;
-    if(t<=start)continue;
-    const path=linePortion(GEOMETRY.paths[i],(t-start)/duration);
-    ctx.save();ctx.globalAlpha=.7;ctx.strokeStyle="#75c8ff";ctx.lineWidth=4;ctx.shadowColor="#40aaff";ctx.shadowBlur=13;ctx.stroke(path);
-    ctx.strokeStyle="#e9faff";ctx.lineWidth=1.6;ctx.shadowBlur=2;ctx.stroke(path);ctx.restore();
-  }
-  if(t>1.4){
-    ctx.save();ctx.globalAlpha=.16*clamp((t-1.4)/.28);ctx.fillStyle="#59bbff";ctx.fillRect(0,0,REFERENCE_WIDTH,REFERENCE_HEIGHT);ctx.restore();
+  // Same unique shared boundary network as the media overlay. Fallback
+  // remains a continuous hairline fracture if VP9 playback is unavailable.
+  for(const primary of [true,false]) {
+    const path=new Path2D();
+    for(const edge of NETWORK.edges)if(edge.primary===primary)
+      for(const [a,b] of visibleIntervals(edge,t)){path.moveTo(...edgePoint(edge,a));path.lineTo(...edgePoint(edge,b));}
+    ctx.save();ctx.lineCap="butt";ctx.lineJoin="bevel";ctx.strokeStyle="#284154";ctx.globalAlpha=.56;ctx.lineWidth=primary?1.7:.8;ctx.stroke(path);
+    ctx.strokeStyle="#d7eef4";ctx.globalAlpha=.50;ctx.lineWidth=primary?.60:.40;ctx.stroke(path);ctx.restore();
   }
 }
 export class GlassCompositor {

@@ -30,3 +30,33 @@ test("native registry adds one unique entry and retains existing transitions",()
  const def=config.Canvas.sceneTransitions[TRANSITION_ID];assert.equal(def.id,TRANSITION_ID);assert.equal(def.defaultDuration,DEFAULT_DURATION);assert.equal(def.filterType,"fade");assert.ok(def.filterClass.prototype instanceof Base);
  assert.equal(registerTransition({},{}),false);
 });
+
+import {NETWORK,visibleIntervals,edgeProgress} from "../scripts/fracture.mjs";
+test("unique contiguous geometry has no hanging endpoints inside viewport",()=>{
+ assert.equal(NETWORK.edges.length,61);assert.equal(NETWORK.adj.size,47);
+ assert.equal(new Set(NETWORK.edges.map(e=>e.id)).size,61);
+ for(const edge of NETWORK.edges)assert.equal(edge.faces.length,2);
+ const seen=new Set([NETWORK.roots[0]]),stack=[NETWORK.roots[0]];
+ while(stack.length){const a=stack.pop();for(const e of NETWORK.adj.get(a)){const b=e.keys[0]===a?e.keys[1]:e.keys[0];if(!seen.has(b)){seen.add(b);stack.push(b);}}}
+ assert.equal(seen.size,NETWORK.adj.size);
+ for(const [key,edges] of NETWORK.adj)if(edges.length===1){const [x,y]=key.split(",").map(Number);assert.ok(x===0||x===960||y===0||y===540,"interior dead-end "+key);}
+});
+test("all growing cracks connect to already-reached junctions",()=>{
+ const previous=new Map();
+ for(let i=0;i<=160;i++){
+   const t=i/100,seen=new Set(NETWORK.roots),stack=[...seen];
+   while(stack.length){const a=stack.pop();for(const e of NETWORK.adj.get(a)){
+    if(edgeProgress(e,t)<1-1e-8)continue;
+    const b=e.keys[0]===a?e.keys[1]:e.keys[0];if(!seen.has(b)){seen.add(b);stack.push(b);}
+   }}
+   for(const e of NETWORK.edges){
+    const f=edgeProgress(e,t);assert.ok(f+1e-8>=(previous.get(e.id)??0));previous.set(e.id,f);
+    for(const [a,b] of visibleIntervals(e,t)){
+     assert.ok(a===0||b===1,"isolated crack segment");
+     assert.ok((a===0&&seen.has(e.keys[0]))||(b===1&&seen.has(e.keys[1])),"unconnected growth");
+    }
+   }
+ }
+ assert.ok(NETWORK.edges.every(e=>edgeProgress(e,1.6)===1));
+ assert.ok(Math.max(...NETWORK.edges.filter(e=>!e.primary).map(e=>e.weight))<Math.min(...NETWORK.edges.filter(e=>e.primary).map(e=>e.weight)));
+});
