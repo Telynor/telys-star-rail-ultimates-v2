@@ -1,4 +1,4 @@
-# Tely's Glass Shatter Transition v0.1.0 (playtest)
+# Tely's Glass Shatter Transition v0.1.1 (playtest)
 
 Standalone Foundry VTT v14 module. No dependency on Ultimates or a game system. This isolated playtest branch does not modify the main Ultimates release.
 
@@ -17,7 +17,7 @@ Adjust the glass cue in Configure Settings > Module Settings > Glass shatter vol
 - Native TransitionContainer captures the outgoing and incoming scenes per client. A custom TextureTransitionFilter combines these captures in fixed viewport coordinates. The outgoing capture is mapped to 35 independently transformed shards, with the authored transparent blue glass/edge reflections/particles composited over them; the incoming capture itself does not fracture. No socket transfer or scene-document mutation.
 - Core continues to hold the captured scene while the next scene loads. The effect runs when the new capture is ready. The filter handles different viewport sizes and releases client captures, playback and input on completion or cancellation. A capture/codec problem falls back to a fade/procedural glass effect.
 - Install ZIP contains the reconstructed alpha effect and separately cleaned supplied sound cue; it does not contain the original gameplay footage.
-- This release is a playtest, not live-Foundry certified. Tested with structural unit tests and a real Chromium/Pixi 7.4.3 filter harness using synthetic snapshots and a stand-in for Foundry's base filter. Actual v14 server hookup, native activation, client audio policy and framerate still need the checklist below.
+- v0.1.0 scene activation and reveal mechanics were confirmed on Ian’s live Foundry server. v0.1.1 retains those mechanics, renders the glass at true 2560×1440 using antialiased vector paths and smooth reflection gradients, and preserves client framebuffer resolution up to 4K with high-quality image sampling. The new HD revision is pending live retest. Tested with structural unit tests and a real Chromium/Pixi 7.4.3 filter harness using synthetic snapshots and a stand-in for Foundry's base filter. Actual v14 server hookup, native activation, client audio policy and framerate still need the checklist below.
 
 ## First server playtest
 
@@ -30,3 +30,8 @@ Adjust the glass cue in Configure Settings > Module Settings > Glass shatter vol
 
 ## Tests
 `node --test tests/compositor.test.mjs` runs pure geometry/registry tests. The optional browser harness uses real Pixi 7.4.3 and headless Chromium with two synthetic client views and several aspect ratios; see tests/browser-harness.html and tests/browser-test.cjs. Media assets are in the install ZIP.
+
+### HD overlay regeneration (optional development workflow)
+Install `@napi-rs/canvas` for Node, and have FFmpeg available. From the module root run `node tools/render-hd.cjs` to regenerate native-resolution transparent glass from the checked-in geometry and particle data, producing `work/glass-overlay-hd.webm`. The antialiased vector renderer uses continuous per-edge light gradients rather than rasterized 8-pixel glint segments. Copy the verified output into `assets/glass-overlay-hd.webm` only after visual inspection. The original supplied sound cue remains unchanged.
+
+For the optional browser tests, extract the ZIP into a separate development directory, run `npm install` and `npx playwright install chromium`. Start a local static file server from that directory on port 8765 (e.g. `python -m http.server 8765 --bind 127.0.0.1`), then run `npm run test:browser`. Set `CHROMIUM_EXECUTABLE` if using an existing browser. This browser harness is not part of the live Foundry world.

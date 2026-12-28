@@ -14,9 +14,10 @@ test("motion is finite and non-singular",()=>{
 });
 test("viewport scale fills current screen, including ultrawide and portrait",()=>{
  for(const [w,h] of [[1920,1080],[2560,1080],[800,600],[600,1000],[3840,2160]]){
-   const [a,b]=viewportSize(w,h);assert.ok(Math.abs(a/b-w/h)<.005);assert.ok(a*b<=2080000);
+   const [a,b]=viewportSize(w,h);assert.ok(Math.abs(a/b-w/h)<.005);assert.ok(a*b<=8300000);
  }
 });
+test("native HD and 4K viewport resolution retained",()=>{assert.deepEqual(viewportSize(2560,1440),[2560,1440]);assert.deepEqual(viewportSize(3840,2160),[3840,2160]);assert.ok(viewportSize(5120,2880)[0]<5120);});
 test("duration mapping and glass particles",()=>{
  assert.equal(durationMs(undefined),4500);assert.equal(normalizedTime(4500,4500),4.5);assert.equal(normalizedTime(2250,9000),1.125);
  assert.equal(PARTICLES.length,310);assert.equal(PARTICLES.filter(p=>p.burst).length,155);assert.ok(PARTICLES.filter(p=>p.burst).every(p=>p.birth>=SHATTER_SECONDS));

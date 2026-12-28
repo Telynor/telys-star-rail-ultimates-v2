@@ -9,7 +9,7 @@ export function durationMs(raw, fallback=4500) {
 export function normalizedTime(elapsedMs,duration=4500) {
   return clamp(elapsedMs/durationMs(duration))*EFFECT_SECONDS;
 }
-export function viewportSize(width,height,maxPixels=2073600) {
+export function viewportSize(width,height,maxPixels=8294400) {
   const w=Math.max(1,Number(width)||1),h=Math.max(1,Number(height)||1);
   const scale=Math.min(1,Math.sqrt(maxPixels/(w*h)));
   return [Math.round(w*scale),Math.round(h*scale)];
@@ -82,6 +82,9 @@ export class GlassCompositor {
     const ctx=this.ctx,t0=clamp(t,0,EFFECT_SECONDS),W=REFERENCE_WIDTH,H=REFERENCE_HEIGHT;
     ctx.setTransform(this.output.width/W,0,0,this.output.height/H,0,0);
     ctx.globalAlpha=1;ctx.globalCompositeOperation="source-over";
+    // Preserve the client framebuffer at native size and use high-quality
+    // resampling for rotated/folding glass fragments and the 1440p overlay.
+    ctx.imageSmoothingEnabled=true;ctx.imageSmoothingQuality="high";
     ctx.fillStyle="#000";ctx.fillRect(0,0,W,H);
     if(t0<SHATTER_SECONDS) {
       ctx.drawImage(this.old,0,0,W,H);

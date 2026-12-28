@@ -2,7 +2,7 @@
   "id": "telys-glass-shatter-transition",
   "title": "Tely's Glass Shatter Transition",
   "description": "Native viewport-locked HSR-inspired shattering scene transition for Foundry VTT v14.",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "compatibility": {
     "minimum": "14",
     "verified": "14",
@@ -18,6 +18,6 @@
   ],
   "url": "https://github.com/Telynor/telys-star-rail-ultimates-v2/tree/glass-shatter-transition-playtest",
   "manifest": "https://raw.githubusercontent.com/Telynor/telys-star-rail-ultimates-v2/glass-shatter-transition-playtest/module.json",
-  "download": "https://raw.githubusercontent.com/Telynor/telys-star-rail-ultimates-v2/glass-shatter-transition-playtest/telys-glass-shatter-transition-0.1.0.zip",
+  "download": "https://raw.githubusercontent.com/Telynor/telys-star-rail-ultimates-v2/glass-shatter-transition-playtest/telys-glass-shatter-transition-0.1.1.zip",
   "readme": "https://github.com/Telynor/telys-star-rail-ultimates-v2/blob/glass-shatter-transition-playtest/README.md"
 }

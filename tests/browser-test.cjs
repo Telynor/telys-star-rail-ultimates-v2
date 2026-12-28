@@ -1,10 +1,10 @@
 const {chromium}=require('playwright');const assert=require('node:assert/strict');const fs=require('fs');
 (async()=>{
- const bundled=require('../../glass-test-deps/node_modules/@sparticuz/chromium');const browser=await chromium.launch({executablePath:await bundled.executablePath(),headless:true,args:[...bundled.args,'--no-sandbox','--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader','--autoplay-policy=no-user-gesture-required']});
- const errors=[];let passed=0;const page=await browser.newPage();page.on('pageerror',e=>errors.push(String(e)));page.on('console',m=>{if(m.type()==='error'||m.type()==='warning')console.log('browser',m.text());});
- for(const [w,h,client] of [[960,540,0],[1200,500,1],[600,800,1]]){
+ let bundled=null;try{bundled=require('@sparticuz/chromium')}catch{};const browser=await chromium.launch({executablePath:process.env.CHROMIUM_EXECUTABLE||(bundled?await bundled.executablePath():undefined),headless:true,args:[...(bundled?.args??[]),'--no-sandbox','--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader','--autoplay-policy=no-user-gesture-required']});
+ fs.mkdirSync('work',{recursive:true});const errors=[];let passed=0;const page=await browser.newPage();page.on('pageerror',e=>errors.push(String(e)));page.on('console',m=>{if(m.type()==='error'||m.type()==='warning')console.log('browser',m.text());});
+ for(const [w,h,client] of [[960,540,0],[1920,1080,1],[1200,500,1],[600,800,1]]){
   await page.setViewportSize({width:w,height:h});
-  await page.goto('http://127.0.0.1:8765/glass-module/tests/browser-harness.html?w='+w+'&h='+h+'&client='+client);
+  await page.goto((process.env.GLASS_TEST_BASE??'http://127.0.0.1:8765')+'/tests/browser-harness.html?w='+w+'&h='+h+'&client='+client);
   await page.waitForFunction(()=>window.ready===true,{timeout:30000});
   const old=await page.evaluate(()=>window.testAPI.renderAt(0));
   console.log('old',w,h,client,old);assert.equal(old.failed,false);assert.equal(old.hasFrame,true);assert.ok(old.color[0]>170&&old.color[1]>120);

@@ -1,0 +1,19 @@
+<!doctype html><meta charset=utf-8><title>Alpha media probe</title><video muted playsinline preload=auto src="../assets/glass-overlay-hd.webm"></video><canvas width=960 height=540></canvas>
+<script>
+const video=document.querySelector('video'),canvas=document.querySelector('canvas'),ctx=canvas.getContext('2d');
+window.runProbe=async()=>{
+ const frames=[]; await video.play();
+ return new Promise((resolve,reject)=>{
+   const timeout=setTimeout(()=>reject(Error("video playback timeout")),20000);
+   function frame(_,m){
+     if(m.mediaTime>=2.45&&frames.length===0||m.mediaTime>=3.4&&frames.length===1||m.mediaTime>=4.36&&frames.length===2){
+       ctx.clearRect(0,0,960,540);ctx.drawImage(video,0,0,960,540);
+       const data=ctx.getImageData(0,0,960,540).data;let total=0,nonzero=0,opaque=0;for(let i=3;i<data.length;i+=4){total+=data[i];nonzero+=data[i]>8;opaque+=data[i]>248}
+       frames.push({time:m.mediaTime,averageAlpha:total/(960*540),nonzero,opaque});
+     }
+     if(frames.length===3){clearTimeout(timeout);video.pause();resolve(frames);}else video.requestVideoFrameCallback(frame);
+   }
+   video.requestVideoFrameCallback(frame);
+ });
+};
+</script>

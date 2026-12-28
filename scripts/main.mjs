@@ -2,7 +2,7 @@ import {GlassCompositor, EFFECT_SECONDS, normalizedTime, durationMs, viewportSiz
 export const MODULE_ID="telys-glass-shatter-transition";
 export const TRANSITION_ID="telysGlassShatter";
 export const DEFAULT_DURATION=4500;
-const OVERLAY=new URL("../assets/glass-overlay.webm",import.meta.url).href;
+const OVERLAY=new URL("../assets/glass-overlay-hd.webm",import.meta.url).href;
 const SOUND=new URL("../assets/glass-shatter.wav",import.meta.url).href;
 const active=new Set();
 let warmedVideo=null,warmedAudio=null;
