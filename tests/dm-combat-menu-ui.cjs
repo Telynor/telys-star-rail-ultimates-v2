@@ -106,6 +106,16 @@ const root=path.resolve(__dirname,".."), ID="telys-star-rail-ultimates";
    console.log("PASS fixed navigation",width,height);
   }
   await page.locator('[data-dm-tab="stances"]').click();await page.waitForSelector('[data-dm-stance="Actor.party"]');
+  // Automatic combat refresh must preserve the existing menu DOM/focus when
+  // its visible state did not change (even during large update bursts).
+  const stable=await page.evaluate(async()=>{
+    const before=menu.element.querySelector('[data-dm-stance="Actor.party"]');
+    const scroller=menu.element.querySelector('[data-dm-scroll]');scroller.scrollTop=130;
+    for(let i=0;i<100;i++)menu.refresh({ifChanged:true});
+    await new Promise(r=>setTimeout(r,75));
+    return {same:before===menu.element.querySelector('[data-dm-stance="Actor.party"]'),scroll:scroller.scrollTop};
+  });
+  assert.equal(stable.same,true);assert.ok(stable.scroll>0);
   // A native detachment refusal must leave the live docked menu usable.
   await page.evaluate(()=>{window.rejectNativeDetach=true});
   await page.locator("[data-dm-popout]").click();
@@ -121,7 +131,7 @@ const root=path.resolve(__dirname,".."), ID="telys-star-rail-ultimates";
   assert.deepEqual(await page.evaluate(()=>stanceUpdates),["Scene.map.Token.token.Actor.synthetic"]);
   await popup.locator('[data-dm-turn="next"]').click();await page.waitForFunction(()=>turns===1);
   // Global combat updates use the same refresh path while the popup is open.
-  await page.evaluate(()=>{game.combat.combatants=game.combat.combatants.filter(c=>c.actor!==activeActor);menu.refresh()});
+  await page.evaluate(()=>{game.combat.combatants=game.combat.combatants.filter(c=>c.actor!==activeActor);menu.refresh({ifChanged:true})});
   await popup.waitForFunction(()=>!document.querySelector('[data-dm-stance="Actor.active"]'));
   await popup.locator('[data-dm-tab="weaknesses"]').click();await popup.waitForSelector('[data-dm-collapse-weakness="Scene.map.Token.source"]');verify(await measure(popup));
   assert.equal(await popup.locator(".tsru-dm-weakness-row").count(),4,"ally excluded");

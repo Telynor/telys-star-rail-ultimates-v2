@@ -76,3 +76,54 @@ test('the combat menu does not scan hidden tabs',()=>{
  menu.tab='talents';data=menu.getData();assert.equal(talentScans,1);assert.equal(data.talentGroups.length,1);assert.equal(elementScans,0);
  menu.tab='elements';data=menu.getData();assert.equal(elementScans,1);assert.equal(data.elementActors.length,1);
 });
+
+test('a mixed burst of actor, token and combat changes draws each HUD and panel only once',()=>{
+ const {w,tokens,visuals,counts}=scene(100);
+ const passes={};
+ for(const name of ['refreshSkillUI','refreshResourceHuds','refreshCombatPartyHud','refreshPunchlineHUD','refreshBossHud','refreshInitiativeCarousel','refreshUltimateHotbarMacros'])w.context[name]=()=>passes[name]=(passes[name]??0)+1;
+ const original=w.context.refreshToughnessBars;let barPasses=0;w.context.refreshToughnessBars=(...a)=>{barPasses++;original(...a)};
+ w.context.api.state.dmCombatMenu={refresh:()=>passes.dm=(passes.dm??0)+1};
+ w.context.api.state.gmPanel={render:()=>passes.gm=(passes.gm??0)+1,refreshLiveValues:()=>passes.gmValues=(passes.gmValues??0)+1};
+ for(const token of tokens){
+  visuals.queueActorVisualRefresh(token.actor,{[`flags.${ID}.toughness.current`]:50});
+  visuals.queueTokenVisualRefresh(token.document,{hidden:false});
+  visuals.queueCombatVisualRefresh({turn:true});
+ }
+ assert.equal(barPasses,0);visuals.visualRefreshQueue.flush();
+ assert.equal(barPasses,1);assert.equal(counts.containers,0);
+ assert.deepEqual(passes,{refreshUltimateHotbarMacros:1,refreshPunchlineHUD:1,refreshSkillUI:1,refreshResourceHuds:1,refreshCombatPartyHud:1,refreshBossHud:1,refreshInitiativeCarousel:1,gm:1,dm:1});
+});
+
+test('100 Light Cone combat receipt writes do not enter turn rules or queue HUD work; real turns still do',async()=>{
+ const {w,visuals,counts}=scene(100);
+ let rulePasses=0;w.context.clearExpiredEnergyLocks=async()=>rulePasses++;
+ w.context.api.state.suppressCombatHook=true;
+ const combat=w.game.combat;combat.id='fight';combat.round=1;
+ for(let i=0;i<100;i++)await w.fire('updateCombat',combat,{flags:{[ID]:{lightConeProcessed:['attack:'+i]}}});
+ await w.fire('updateCombat',combat,{[`flags.${ID}.joyseekerAha.critical`]:true});
+ assert.equal(rulePasses,0);assert.equal(visuals.visualRefreshQueue.snapshot().pending,0);
+ assert.equal(counts.huds,0);
+ await w.fire('updateCombat',combat,{round:2,[`flags.${ID}.lightConeProcessed`]:['turn']});
+ assert.equal(rulePasses,1);
+ visuals.visualRefreshQueue.flush();assert.equal(counts.huds,6);
+});
+
+test('Finality energy-only combat updates still refresh its three HUD surfaces without a turn pass',async()=>{
+ const {w,visuals,counts}=scene(25);
+ let turns=0;w.context.clearExpiredEnergyLocks=async()=>turns++;
+ await w.fire('updateCombat',w.game.combat,{[`flags.${ID}.finalityState.energy`]:100});
+ assert.equal(turns,0);visuals.visualRefreshQueue.flush();assert.equal(counts.huds,3);
+});
+
+test('unchanged Aha initiative does not write a Combatant; initiative changes still update it',async()=>{
+ const {w}=scene(10);
+ w.context.getAhaConfig=()=>({elationEnabled:true,initiativeEnabled:true,combatantImage:'aha.png'});
+ w.context.combatHasLivingElation=()=>true;
+ const combat=w.game.combat;combat.id='fight';
+ let writes=0;
+ const aha={id:'aha',name:'Aha Instant',initiative:9,img:'aha.png',getFlag:(_,key)=>key==='ahaInstantCombatant',async update(changes){writes++;Object.assign(this,changes)}};
+ combat.combatants=collection([{id:'hero',initiative:10,getFlag:()=>undefined},aha]);
+ await vm.runInContext('ensureAhaCombatantUnlocked(game.combat)',w.context);assert.equal(writes,0);
+ combat.combatants[0].initiative=15;
+ await vm.runInContext('ensureAhaCombatantUnlocked(game.combat)',w.context);assert.equal(writes,1);assert.equal(aha.initiative,14);
+});

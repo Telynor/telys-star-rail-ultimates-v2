@@ -1,6 +1,7 @@
 import {normalizeSummons, parseHpDice, fixedHpCost, rectangle, overlaps, rectCorners, insideRadius, wallOccludesFootprint, segmentsCross} from './summoning-rules.mjs';
 import {isSkillSpellCancelled} from './ability-spells.mjs';
 import {chooseNativeSummonPositions,isNativeSummonPlacementActive,cancelNativeSummonPlacement} from './native-token-placement.mjs';
+import {touchesVisualData} from './visual-refresh.mjs';
 import {normalizeSummonOptions,spellSummonOptions} from './summon-options.mjs';
 import {activeSummon,summonMetadata,ownsSummon,confirmSummonReplacement,validateSummonReplacement,replacementTokens,dismissForReplacement,setupSummonInitiative,removeSummonedTokens} from './summon-lifecycle.mjs';
 export {chooseNativeSummonPositions,isNativeSummonPlacementActive,cancelNativeSummonPlacement};
@@ -285,7 +286,7 @@ export function installSummoningHooks() {
     if(actor&&getSummonOptions(actor,token).initiativeMode==='owner')return false;
   });
   Hooks.on('updateActor',(actor,changes)=>{
-    const changed=Object.keys(changes).some(key=>key==='flags'||key.startsWith(`flags.${ID}.`)||key.startsWith('flags.telys-memosprites.config'));
+    const changed=touchesVisualData(changes,[`flags.${ID}.ultimate.skillSummons`,`flags.${ID}.ultimate.ultimateSummons`,`flags.${ID}.summonPreferences`,'flags.telys-memosprites.config']);
     if(!authority()||!changed)return;
     for(const scene of game.scenes)for(const token of scene.tokens)if(ownsSummon(actor,token))void setupSummonInitiative(actor,token,getSummonOptions(actor,token)).catch(error=>ui.notifications.error(`Summon initiative: ${error.message}`));
   });

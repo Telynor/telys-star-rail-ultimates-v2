@@ -34,40 +34,57 @@ const visualRefreshQueue=visualRefresh.createVisualRefreshQueue({
  onError:error=>console.error(`${MODULE_ID} | Visual refresh failed`,error)
 });
 const queueVisualRefresh=(key,fn)=>visualRefreshQueue.request(key,fn);
-function queueToughnessRefresh(token){
- if(token)dirtyVisualTokens.set(token.document?.uuid||token.id,token);else allToughnessDirty=true;
- queueVisualRefresh("toughness",()=>{
-  const tokens=allToughnessDirty?Array.from(canvas?.tokens?.placeables??[]):[...dirtyVisualTokens.values()].filter(token=>!token.destroyed);
-  allToughnessDirty=false;dirtyVisualTokens.clear();refreshToughnessBars(tokens);
+// Actor, token, and combat hooks can fire for the very same attack. Collect
+// presentation invalidations in one pass, without delaying any combat rules.
+const dirtyHudParts=new Set();
+function queueHudVisualRefresh(...parts){
+ for(const part of parts)dirtyHudParts.add(part);
+ queueVisualRefresh("combat-huds",()=>{
+  const requested=new Set(dirtyHudParts);dirtyHudParts.clear();
+  const entries=[...dirtyVisualActors.values()];dirtyVisualActors.clear();
+  const ids=new Set(entries.filter(entry=>entry.full).map(({actor})=>actor.uuid||actor.id));
+  if(ids.size&&!allToughnessDirty){
+   for(const token of canvas?.tokens?.placeables??[])if(ids.has(token.actor?.uuid||token.actor?.id))dirtyVisualTokens.set(token.document?.uuid||token.id,token);
+  }
+  const safely=fn=>{try{fn()?.catch?.(error=>console.error(`${MODULE_ID} | Visual refresh failed`,error));}catch(error){console.error(`${MODULE_ID} | Visual refresh failed`,error);}};
+  if(allToughnessDirty||dirtyVisualTokens.size){
+   const tokens=allToughnessDirty?Array.from(canvas?.tokens?.placeables??[]):[...dirtyVisualTokens.values()].filter(token=>!token.destroyed);
+   allToughnessDirty=false;dirtyVisualTokens.clear();safely(()=>refreshToughnessBars(tokens));
+  }
+  const full=entries.some(entry=>entry.full),characters=entries.some(({actor})=>actor.type==='character');
+  if(full){for(const {actor,full:changed} of entries)if(changed){safely(()=>refreshOrb(actor));safely(()=>refreshTalentCounter(actor));}requested.add("hotbar");requested.add("punchline");requested.add("initiative");requested.add("dm");}
+  if(full||characters){requested.add("skill");requested.add("resources");requested.add("gmValues");}
+  if(entries.length)requested.add("party");
+  if(full||entries.some(({actor})=>actor.getFlag?.(MODULE_ID,'ultimate')?.isBoss))requested.add("boss");
+  if(requested.has("hotbar"))safely(refreshUltimateHotbarMacros);
+  if(requested.has("punchline"))safely(refreshPunchlineHUD);
+  if(requested.has("skill"))safely(refreshSkillUI);
+  if(requested.has("resources"))safely(refreshResourceHuds);
+  if(requested.has("party"))safely(refreshCombatPartyHud);
+  if(requested.has("boss"))safely(refreshBossHud);
+  if(requested.has("initiative"))safely(refreshInitiativeCarousel);
+  if(requested.has("talentCounters"))safely(refreshOpenTalentCounters);
+  if(requested.has("gm"))safely(()=>state.gmPanel?.render(false));
+  else if(requested.has("gmValues"))safely(()=>state.gmPanel?.refreshLiveValues());
+  if(requested.has("dm"))safely(()=>state.dmCombatMenu?.refresh({ifChanged:true}));
  });
 }
 function queueActorVisualRefresh(actor,changes={}){
  const key=actor.uuid||actor.id,previous=dirtyVisualActors.get(key),hpOnly=visualRefresh.changesOnlyWithin(changes,['system.attributes.hp']);
  dirtyVisualActors.set(key,{actor,full:previous?.full||!hpOnly});
- queueVisualRefresh("actor-visuals",()=>{
-  const entries=[...dirtyVisualActors.values()];dirtyVisualActors.clear();
-  const ids=new Set(entries.filter(entry=>entry.full).map(({actor})=>actor.uuid||actor.id));
-  if(ids.size){const tokens=Array.from(canvas?.tokens?.placeables??[]).filter(token=>ids.has(token.actor?.uuid||token.actor?.id));if(tokens.length)refreshToughnessBars(tokens);}
-  const full=entries.some(entry=>entry.full),characters=entries.some(({actor})=>actor.type==='character');
-  if(full){for(const {actor} of entries){refreshOrb(actor);refreshTalentCounter(actor);}refreshUltimateHotbarMacros();refreshPunchlineHUD();refreshInitiativeCarousel();}
-  if(full||characters){refreshSkillUI();refreshResourceHuds();state.gmPanel?.refreshLiveValues();}
-  // NPCs may be live summons whose HP arc is on the party HUD.
-  refreshCombatPartyHud();
-  if(full||entries.some(({actor})=>actor.getFlag?.(MODULE_ID,'ultimate')?.isBoss))refreshBossHud();
-  state.dmCombatMenu?.refresh();
- });
+ queueHudVisualRefresh();
 }
 function queueTokenVisualRefresh(token,changes){
  if(visualRefresh.isTokenMovementOnly(changes))return;
  const object=token?.object??canvas?.tokens?.get?.(token?.id);
- if(object)queueToughnessRefresh(object);else queueToughnessRefresh();
- queueVisualRefresh("token-huds",()=>{refreshResourceHuds();refreshCombatPartyHud();refreshBossHud();refreshInitiativeCarousel();state.gmPanel?.render(false);});
+ if(object)dirtyVisualTokens.set(object.document?.uuid||object.id,object);else allToughnessDirty=true;
+ queueHudVisualRefresh("resources","party","boss","initiative","gm","dm");
 }
-function queueCombatVisualRefresh(){
- queueToughnessRefresh();
- queueVisualRefresh("combat-visuals",()=>{refreshCombatPartyHud();refreshBossHud();refreshInitiativeCarousel();state.bossPhaseControl?.render();state.gmPanel?.render(false);});
+function queueCombatVisualRefresh({turn=false}={}){
+ allToughnessDirty=true;
+ queueHudVisualRefresh("party","boss","initiative","gm","dm",...(turn?["resources","punchline","skill","talentCounters"]:[]));
 }
-function clearQueuedVisualRefreshes(){visualRefreshQueue.clear();dirtyVisualActors.clear();dirtyVisualTokens.clear();allToughnessDirty=false;}
+function clearQueuedVisualRefreshes(){visualRefreshQueue.clear();dirtyVisualActors.clear();dirtyVisualTokens.clear();dirtyHudParts.clear();allToughnessDirty=false;}
 
 const DEFAULT_PATHS = Object.freeze([
   {id:"abundance",name:"Abundance",icon:`modules/${MODULE_ID}/assets/paths/Path_Abundance.png`,color:"#e5c878"},
@@ -1643,7 +1660,8 @@ async function ensureAhaCombatantUnlocked(combat) {
     img: config.combatantImage || config.buttonImage || DEFAULT_AHA_CONFIG.combatantImage
   };
   if (existing) {
-    await existing.update(data);
+    const changes=Object.fromEntries(Object.entries(data).filter(([key,value])=>existing[key]!==value));
+    if(Object.keys(changes).length)await existing.update(changes);
     return existing;
   }
   const [created] = await combat.createEmbeddedDocuments("Combatant", [{
@@ -1968,10 +1986,10 @@ class TalentPointHud {
     if (toggleIcon) toggleIcon.className = layout.minimized ? "fas fa-window-maximize" : "fas fa-window-minimize";
     const toggle = this.element.querySelector("[data-talent-hud-toggle]");
     if (toggle) toggle.title = layout.minimized ? "Expand Talent Points" : "Minimize Talent Points";
-    this.element.querySelector(".tsru-resource-list").innerHTML = actors.map(actor => {
+    visualRefresh.replaceMarkupIfChanged(this.element.querySelector(".tsru-resource-list"),actors.map(actor => {
       const config = getVisualConfig(actor);
       return `<div class="tsru-resource-row"><img src="${escapeHTML(config.talentIcon || actor.img || "icons/svg/star.svg")}" alt=""><span class="tsru-resource-name">${escapeHTML(actor.name)}</span><button type="button" data-actor-id="${actor.id}" data-talent-delta="-1" title="Remove 1 Talent Point"><i class="fas fa-minus"></i></button><strong>${currentTalentPoints(actor)}/${Math.max(0, Number(config.talentPointsMax) || 0)}</strong><button type="button" data-actor-id="${actor.id}" data-talent-delta="1" title="Add 1 Talent Point"><i class="fas fa-plus"></i></button></div>`;
-    }).join("");
+    }).join(""));
     return this;
   }
   destroy() { this.element?.remove(); this.element = null; if (state.talentPointHud === this) state.talentPointHud = null; }
@@ -3198,13 +3216,20 @@ async function injectCharacterBadges(app, html) {
   host.append(badges);
 }
 
+function refreshOpenTalentCounters(){
+ const actors=new Map();
+ for(const app of Object.values(ui.windows??{}))if(app.actor?.type==="character")actors.set(app.actor.uuid??app.actor.id,app.actor);
+ for(const actor of actors.values())refreshTalentCounter(actor);
+}
+
 function refreshTalentCounter(actor) {
   if (!actor) return;
+  const apps=Object.values(ui.windows??{}).filter(app=>app.actor?.id===actor.id);
+  if(!apps.length)return;
   const config = getConfig(actor);
   const maximum = Math.max(0, Math.floor(Number(config.talentPointsMax) || 0));
   const current = currentTalentPoints(actor);
-  for (const app of Object.values(ui.windows ?? {})) {
-    if (app.actor?.id !== actor.id) continue;
+  for (const app of apps) {
     const root = app.element?.jquery ? app.element : $(app.element ?? []);
     root.find("[data-tsru-talent-current]").text(current);
     root.find("[data-tsru-talent-max]").text(maximum);
@@ -3337,8 +3362,9 @@ function bossEncounter(combatant) {
   // every HP update is expensive; mutable transition snapshots are made below.
   if(stored)return {...stored,bossConfig:stored.bossConfig??getConfig(combatant.actor)};
   const actor=combatant?.actor;
+  if(!actor)return null;
   const config=getConfig(actor);
-  if(!actor || !config.isBoss)return null;
+  if(!config.isBoss)return null;
   return {rootOriginalActorId:actor.id,planOwnerActorId:actor.id,currentPhase:1,totalPhases:config.bossPhaseCount,phaseActorUuids:bossPhaseActorUuids(actor),defeated:false,originalTokenTexture:combatant.token?.texture?.src || actor.prototypeToken?.texture?.src || actor.img,originalTokenWidth:combatant.token?.width || actor.prototypeToken?.width || 1,originalTokenHeight:combatant.token?.height || actor.prototypeToken?.height || 1,bossConfig:config};
 }
 
@@ -3739,9 +3765,12 @@ function undockSceneControls(){for(const panel of document.querySelectorAll(".ts
 function dockSceneControlsBesideCarousel(carousel=state.initiativeCarousel?.element){
   document.getElementById("tsru-left-controls-toggle")?.remove();document.body.classList.remove("tsru-left-controls-collapsed");
   for(const panel of [document.querySelector("#scene-controls"),document.querySelector("#controls")].filter(Boolean)){panel.classList.remove("collapsed");panel.removeAttribute("aria-hidden");}
-  undockSceneControls();
-  const panel=sceneControlsPanel();if(!carousel||!panel||!document.body.classList.contains("tsru-hsr-carousel-active"))return;
-  const rect=carousel.getBoundingClientRect();panel.classList.add("tsru-controls-docked-by-carousel");panel.style.setProperty("--tsru-controls-left",`${Math.round(rect.right+4)}px`);panel.style.setProperty("--tsru-controls-top",`${Math.round(rect.top)}px`);
+  const panel=sceneControlsPanel();if(!carousel||!panel||!document.body.classList.contains("tsru-hsr-carousel-active"))return undockSceneControls();
+  for(const prior of document.querySelectorAll(".tsru-controls-docked-by-carousel"))if(prior!==panel){prior.classList.remove("tsru-controls-docked-by-carousel");prior.style.removeProperty("--tsru-controls-left");prior.style.removeProperty("--tsru-controls-top");}
+  const rect=carousel.getBoundingClientRect(),left=`${Math.round(rect.right+4)}px`,top=`${Math.round(rect.top)}px`;
+  panel.classList.add("tsru-controls-docked-by-carousel");
+  if(panel.style.getPropertyValue("--tsru-controls-left")!==left)panel.style.setProperty("--tsru-controls-left",left);
+  if(panel.style.getPropertyValue("--tsru-controls-top")!==top)panel.style.setProperty("--tsru-controls-top",top);
 }
 
 function applySceneNavigationVisibility(){document.body.classList.toggle("tsru-hide-scene-navigation",!game.settings.get(MODULE_ID,"showSceneNavigation"));}
@@ -3807,7 +3836,7 @@ class BossPhaseControl {
       this.element.addEventListener("pointerup",finishDrag);this.element.addEventListener("pointercancel",finishDrag);
     }
     const rows=bosses.map(({combatant,encounter,totalPhases,name})=>`<article class="tsru-boss-phase-row"><div class="tsru-boss-phase-identity"><img src="${escapeHTML(combatant.actor?.img||combatant.img||"icons/svg/mystery-man.svg")}" alt=""><span><strong>${escapeHTML(name)}</strong><small>Phase ${encounter.currentPhase} of ${totalPhases}</small></span></div><div class="tsru-boss-phase-buttons">${Array.from({length:totalPhases},(_v,index)=>`<button type="button" data-combatant-id="${combatant.id}" data-boss-phase="${index+1}" class="${encounter.currentPhase===index+1?"is-active":""}" title="Switch ${escapeHTML(name)} to Phase ${index+1}">${index+1}</button>`).join("")}</div></article>`).join("");
-    this.element.innerHTML=`<header class="tsru-boss-phase-drag"><i class="fas fa-grip-lines"></i><strong>Boss Phase Controls</strong><button type="button" data-close-boss-phase title="Close"><i class="fas fa-xmark"></i></button></header><div class="tsru-boss-phase-list">${rows||'<p class="notes">No multi-phase bosses are currently in the initiative order.</p>'}</div>`;
+    visualRefresh.replaceMarkupIfChanged(this.element,`<header class="tsru-boss-phase-drag"><i class="fas fa-grip-lines"></i><strong>Boss Phase Controls</strong><button type="button" data-close-boss-phase title="Close"><i class="fas fa-xmark"></i></button></header><div class="tsru-boss-phase-list">${rows||'<p class="notes">No multi-phase bosses are currently in the initiative order.</p>'}</div>`);
     this.element.querySelector("[data-close-boss-phase]").onclick=()=>this.destroy();return this;
   }
   destroy(){if(this.dragFrame)cancelAnimationFrame(this.dragFrame);this.dragFrame=null;this.element?.remove();this.element=null;if(state.bossPhaseControl===this)state.bossPhaseControl=null;}
@@ -6804,7 +6833,11 @@ class DMCombatMenu extends foundry.applications.api.ApplicationV2 {
     return {tabs,poppedOut:this.popupActive,finalityTab:this.tab==="finality",finalityControls:this.tab==="finality"?finality.gmControlsMarkup(game.combat):"",elementActors:this.tab==="elements"?multitype.elementChangeRows():[],elementsTab:this.tab==="elements",alternateActors,ultimatesTab:this.tab==="ultimates",talentGroups,enemies,stances,bosses,talentsTab:this.tab==="talents",weaknessesTab:this.tab==="weaknesses",stancesTab:this.tab==="stances",dotTab:this.tab==="dot",phasesTab:this.tab==="phases",punchline:currentPunchline(),skillPoints:currentSkillPoints(),hasCombat:Boolean(game.combat?.started)};
   }
   get popupActive() { return Boolean(this.element?.ownerDocument&&this.element.ownerDocument!==document); }
-  async _renderHTML() { return renderTemplate(`modules/${MODULE_ID}/templates/dm-combat-menu.hbs`,this.getData()); }
+  async _renderHTML() {
+    const data=this.getData();
+    this.renderedDataSignature=JSON.stringify(data);
+    return renderTemplate(`modules/${MODULE_ID}/templates/dm-combat-menu.hbs`,data);
+  }
   _replaceHTML(result,content) { content.innerHTML=result; }
   _onRender(context,options) {
     super._onRender(context,options);
@@ -6822,9 +6855,10 @@ class DMCombatMenu extends foundry.applications.api.ApplicationV2 {
   }
   _onDetach(from,to) { super._onDetach(from,to);this.updatePopoutButton(); }
   _onAttach(from,to) { super._onAttach(from,to);this.updatePopoutButton(); }
-  refresh() {
+  refresh({ifChanged=false}={}) {
     if(!this.rendered)return;
     if(!game.user.isGM){void this.close();return;}
+    if(ifChanged&&this.renderedDataSignature===JSON.stringify(this.getData()))return;
     const scroll=this.element?.querySelector("[data-dm-scroll]");
     if(scroll)this.scrollPositions[this.tab]=scroll.scrollTop;
     void this.render({force:false});
@@ -7095,7 +7129,9 @@ class StarRailGMPanel extends FormApplication {
     root.find('[data-resource-input="punchline"]').val(currentPunchline());
     root.find('[name="punchlineOverride"]').prop("checked", punchlineOverrideEnabled());
     root.find('[data-resource-input="skillPoints"]').val(currentSkillPoints());
-    for (const actor of game.actors.filter(entry => entry.type === "character")) {
+    const ids=new Set(root.find("[data-actor-id][data-actor-field]").toArray().map(input=>input.dataset.actorId));
+    for (const id of ids) {
+      const actor=game.actors.get(id);if(actor?.type!=="character")continue;
       const config = getConfig(actor);
       root.find(`[data-actor-id="${actor.id}"][data-actor-field="current"]`).val(config.current).prop("disabled", usesAlternateUltimate(config));
       root.find(`[data-actor-id="${actor.id}"][data-actor-field="max"]`).val(config.max);
@@ -8624,7 +8660,10 @@ Hooks.once("ready", async () => {
   registerApi();
   applySceneNavigationVisibility();
   let controlsDockQueued=false;
-  new MutationObserver(()=>{if(controlsDockQueued)return;controlsDockQueued=true;requestAnimationFrame(()=>{controlsDockQueued=false;dockSceneControlsBesideCarousel();applySceneNavigationVisibility();});}).observe(document.body,{childList:true,subtree:true});
+  new MutationObserver(records=>{if(controlsDockQueued)return;
+    const relevant=records.some(record=>[...record.addedNodes,...record.removedNodes].some(node=>node.nodeType===1&&(node.matches?.("#scene-controls,#controls,#tsru-left-controls-toggle")||node.querySelector?.("#scene-controls,#controls,#tsru-left-controls-toggle"))));
+    if(!relevant)return;controlsDockQueued=true;requestAnimationFrame(()=>{controlsDockQueued=false;dockSceneControlsBesideCarousel();applySceneNavigationVisibility();});
+  }).observe(document.body,{childList:true,subtree:true});
   window.addEventListener("resize",()=>requestAnimationFrame(()=>dockSceneControlsBesideCarousel()));
   refreshAllOrbs();
   refreshAhaButton();
@@ -8851,15 +8890,10 @@ Hooks.on("renderChatMessage", (message, html) => {
 });
 Hooks.on("tsruEnergyChanged", (actor, before, after, reason) => dispatchTalentEvent("energyChanged", {sourceActor: actor, before, after, amount: after - before, reason}));
 Hooks.on("tsruPunchlineChanged", value => { state.gmPanel?.refreshLiveValues(); dispatchTalentEvent("punchlineChanged", {value}); });
-Hooks.on("tsruPunchlineChanged", () => state.dmCombatMenu?.refresh());
-Hooks.on("tsruSkillPointsChanged", () => state.dmCombatMenu?.refresh());
-Hooks.on("updateCombat", () => queueVisualRefresh("dm-menu",()=>state.dmCombatMenu?.refresh()));
-Hooks.on("createCombatant", () => queueVisualRefresh("dm-menu",()=>state.dmCombatMenu?.refresh()));
-Hooks.on("deleteCombatant", () => queueVisualRefresh("dm-menu",()=>state.dmCombatMenu?.refresh()));
-Hooks.on("updateToken", (_token,changes) => {if(!visualRefresh.isTokenMovementOnly(changes))queueVisualRefresh("dm-menu",()=>state.dmCombatMenu?.refresh());});
-Hooks.on("createToken", () => queueVisualRefresh("dm-menu",()=>state.dmCombatMenu?.refresh()));
-Hooks.on("deleteToken", () => queueVisualRefresh("dm-menu",()=>state.dmCombatMenu?.refresh()));
-Hooks.on("updateCombatant", () => queueVisualRefresh("dm-menu",()=>state.dmCombatMenu?.refresh()));
+Hooks.on("tsruPunchlineChanged", () => queueHudVisualRefresh("dm"));
+Hooks.on("tsruSkillPointsChanged", () => queueHudVisualRefresh("dm"));
+Hooks.on("createToken", () => queueHudVisualRefresh("dm"));
+Hooks.on("deleteToken", () => queueHudVisualRefresh("dm"));
 Hooks.on("tsruSkillPointsChanged", value => { state.gmPanel?.refreshLiveValues(); dispatchTalentEvent("skillPointsChanged", {value}); });
 Hooks.on("tsruTalentPointsChanged", (actor, before, after) => { refreshTalentCounter(actor); dispatchTalentEvent("talentPointsChanged", {sourceActor: actor, before, after, amount: after - before}); });
 Hooks.on("preUpdateActor", (actor, changes, options={}) => {
@@ -8892,7 +8926,7 @@ Hooks.on("updateActor", (actor, changes, options) => {
   state.enhancedStanceSeen.set(actor.id,active);
   const transition=stanceChanged?playEnhancedTokenTransition(actor,active):Promise.resolve();
   if(enhancedChanges&&["enhancedStanceEnabled","enhancedStanceActive","enhancedTokenImage"].some(key=>Object.hasOwn(enhancedChanges,key)))queueEnhancedTokenArtwork(actor,transition);
-  if(enhancedChanges && ["enhancedStanceEnabled","enhancedStanceActive","enhancedUltimateEnabled","enhancedAlternateUltimateEnabled","alternateUltimateEnabled","multitypeEnabled","multitypeMode","elementId"].some(key=>Object.hasOwn(enhancedChanges,key)))queueVisualRefresh("gm-panel",()=>state.gmPanel?.render(false));
+  if(enhancedChanges && ["enhancedStanceEnabled","enhancedStanceActive","enhancedUltimateEnabled","enhancedAlternateUltimateEnabled","alternateUltimateEnabled","multitypeEnabled","multitypeMode","elementId"].some(key=>Object.hasOwn(enhancedChanges,key)))queueHudVisualRefresh("gm");
   for (const tab of document.querySelectorAll(".tsru-sheet-tab[data-alt-actor-id]")) {
     if (tab.dataset.altActorId !== actor.id) continue;
     syncAlternateOrbSheet(actor, tab);
@@ -9009,20 +9043,20 @@ Hooks.on("deleteCombat", async combat => {
     if (combatant.getFlag(MODULE_ID, "temporaryUltimate")) state.ultimateLocks.delete(combatant.actorId);
   }
   refreshAllOrbs();
-  for (const actor of game.actors.filter(entry => entry.type === "character")) refreshTalentCounter(actor);
+  refreshOpenTalentCounters();
   state.gmPanel?.render(false);
 });
 
-Hooks.on("updateCombat", async combat => {
-  refreshToughnessBars();
-  refreshResourceHuds();
-  refreshCombatPartyHud();
-  refreshPunchlineHUD();
-  refreshSkillUI();
-  refreshBossHud();
-  refreshInitiativeCarousel();
-  for (const actor of game.actors.filter(entry => entry.type === "character")) refreshTalentCounter(actor);
-  state.gmPanel?.render(false);
+Hooks.on("updateCombat", async (combat,changes={}) => {
+  // Light Cone event receipts are persisted on the Combat document for
+  // idempotency, not turn changes. Do not re-enter the turn dispatcher or
+  // repaint the encounter for every receipt (including turnStart/turnEnd).
+  if(visualRefresh.changesOnlyWithin(changes,[`flags.${MODULE_ID}.lightConeProcessed`,`flags.${MODULE_ID}.joyseekerAha`]))return;
+  if(visualRefresh.changesOnlyWithin(changes,[`flags.${MODULE_ID}.finalityState`])){
+    queueHudVisualRefresh("party","boss","initiative","gm","dm");
+    // Energy alone does not change the current turn or the Finality phase.
+    if(visualRefresh.changesOnlyWithin(changes,[`flags.${MODULE_ID}.finalityState.energy`]))return;
+  }else queueCombatVisualRefresh({turn:true});
   if (!isAuthority()) return;
   await clearExpiredEnergyLocks(combat);
   const previousTurn = state.lastCombatTurns.get(combat.id);
@@ -9093,7 +9127,7 @@ Hooks.on("updateCombat", async combat => {
 
 Hooks.on("updateCombatant", async (combatant, changed) => {
   queueCombatVisualRefresh();
-  if(isAuthority())await ensureBossEncounter(combatant);
+  if(isAuthority()&&(!combatant.getFlag(MODULE_ID,"bossEncounter")||combatant.token?.actorLink))await ensureBossEncounter(combatant);
   if (!isAuthority() || isAhaCombatant(combatant) || isElationActionCombatant(combatant) || isTalentTurnCombatant(combatant) || !("initiative" in changed)) return;
   await maybeEnsureAhaCombatant(combatant.parent);
 });
@@ -9121,7 +9155,7 @@ Hooks.on("combatStart", async combat => {
     for (const actor of game.actors.filter(entry => talentCombatForActor(entry))) await setTalentPoints(actor, 0);
     await dispatchTalentEvent("combatStart", {combat}, combat.id);
   }
-  for (const actor of game.actors.filter(entry => entry.type === "character")) refreshTalentCounter(actor);
+  refreshOpenTalentCounters();
   await maybeEnsureAhaCombatant(combat, {force: true});
   // Foundry can emit combatStart before every client has observed the updated
   // `started` state. Refresh again on the next task so combat-only HUDs do not
@@ -9139,7 +9173,6 @@ Hooks.on("deleteCombatant", combatant => {
   if(!finality.isFinalityTurn(combatant))void finality.removeLeaderIfMissing(combatant.parent);
   const tracked = state.lastCombatTurns.get(combatant.parent?.id);
   if (tracked?.id === combatant.id) state.lastCombatTurns.set(combatant.parent.id, combatTurnSnapshot(combatant.parent));
-  state.gmPanel?.render(false);
   const advance = state.actionAdvances.get(combatant.parent?.id);
   if (advance?.combatantId === combatant.id) state.actionAdvances.delete(combatant.parent.id);
   if (isElationActionCombatant(combatant)) {
@@ -9157,5 +9190,5 @@ Hooks.on("deleteCombatant", combatant => {
 for (const hook of ["createToken", "deleteToken"]) Hooks.on(hook, token => {
   const actor = token.actor ?? game.actors.get(token.actorId);
   if (actor?.type === "character") refreshTalentCounter(actor);
-  state.gmPanel?.render(false);
+  queueHudVisualRefresh("gm");
 });

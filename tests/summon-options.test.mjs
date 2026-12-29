@@ -93,3 +93,22 @@ test('a queued initiative setup never creates or rolls an entry on a deleted com
   const work=setupSummonInitiative(w.a,token);w.game.combats.splice(w.game.combats.indexOf(c),1);w.game.combat=null;await work;
   assert.equal(turns.length,0);assert.equal(rolled.length,0);
 });
+
+test('routine Energy/HP/Light Cone changes do not traverse all scenes; summon settings still reconcile initiative',async()=>{
+ const w=world(),token=oldSummon(w),{turns}=combat(w);
+ token.flags[ID].abilitySummon.action='skill';token.flags[ID].abilitySummon.choiceId='wolf';
+ let scans=0;
+ const scenes=w.game.scenes;w.game.scenes={get:scenes.get,[Symbol.iterator](){scans++;return scenes[Symbol.iterator]()}};
+ const {installSummoningHooks}=await import('../scripts/ability-summons.mjs');
+ installSummoningHooks();const callbacks=w.hooks.get('updateActor');
+ // Invoke the installed summoning callback alone; other modules have their own independent hooks.
+ const hook=callbacks.at(-1);
+ for(const change of [{[`flags.${ID}.ultimate.current`]:25},{flags:{[ID]:{ultimate:{talentPointsCurrent:3}}}},{'system.attributes.hp.value':12},{[`flags.${ID}.lightConeRuntime`]:{}}])hook(w.a,change);
+ assert.equal(scans,0);
+ w.a.flags.ultimate.skillSummons.choices[0].initiativeMode='own';
+ hook(w.a,{[`flags.${ID}.ultimate.skillSummons`]:w.a.flags.ultimate.skillSummons});
+ await new Promise(resolve=>setImmediate(resolve));assert.equal(scans,1);assert.equal(turns.length,1);
+ w.a.flags.ultimate.skillSummons.choices[0].initiativeMode='owner';
+ hook(w.a,{flags:{[ID]:{ultimate:{skillSummons:w.a.flags.ultimate.skillSummons}}}});
+ await new Promise(resolve=>setImmediate(resolve));assert.equal(scans,2);assert.equal(turns.length,0);
+});
